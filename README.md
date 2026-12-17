@@ -29,15 +29,15 @@ variant caller (not actively maintained anymore) in C++23. The rewrite is focuse
 
 ## Install
 
-Download `senri-v0.1.0-linux-x86_64.tar.gz` from the
+Download `senri-v0.1.1-linux-x86_64.tar.gz` from the
 [Releases](https://github.com/roysomak4/Senri/releases) page. It holds a fully static binary
 that runs on any x86-64 Linux, with nothing else to install (the archive also holds `LICENSE`,
 `THIRD_PARTY_LICENSES` and this README):
 
 ```
 sha256sum -c SHA256SUMS
-tar xzf senri-v0.1.0-linux-x86_64.tar.gz
-sudo cp senri-v0.1.0-linux-x86_64/senri /usr/local/bin/
+tar xzf senri-v0.1.1-linux-x86_64.tar.gz
+sudo cp senri-v0.1.1-linux-x86_64/senri /usr/local/bin/
 senri --version
 ```
 
@@ -68,6 +68,11 @@ Requirements: CMake ≥ 3.25, Ninja, and GCC ≥ 14, Clang ≥ 18 with libstdc++
 with libc++ 20; zlib, libbz2, liblzma (libdeflate optional). htslib 1.22.1 is downloaded and
 built automatically (pass `-DSENRI_HTSLIB_TARBALL=…` to build offline).
 
+The released binary also links [jemalloc](https://github.com/jemalloc/jemalloc) 5.4.0 as its
+memory allocator, which makes it faster without changing any call. It is optional when you build
+from source: add `-DSENRI_JEMALLOC=ON`, and it is downloaded and built the same way (needs `make`;
+offline: `-DSENRI_JEMALLOC_TARBALL=…`).
+
 ```
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14
 cmake --build build
@@ -83,7 +88,7 @@ docker build -f docker/debian-static.Dockerfile --target export --output type=lo
 ## Licence
 
 senri is released under the MIT License (`LICENSE`). The release binary is statically linked
-with htslib, libdeflate, zlib, libbz2, liblzma, the GNU C Library and the GCC runtime; their
+with htslib, jemalloc, libdeflate, zlib, libbz2, liblzma, the GNU C Library and the GCC runtime; their
 licences are in `THIRD_PARTY_LICENSES`, which ships with every release.
 
 ## Acknowledgements

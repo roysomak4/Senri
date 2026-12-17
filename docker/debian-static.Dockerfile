@@ -7,8 +7,12 @@
 #   docker build -f docker/debian-static.Dockerfile --target export --output type=local,dest=out .
 #   -> out/senri
 #
+# The binary uses jemalloc (cmake/jemalloc.cmake). For glibc's allocator instead, e.g. to compare
+# the two, add --build-arg SENRI_JEMALLOC=OFF.
+#
 # Downloads are cached across builds with BuildKit cache mounts (Docker 23+ uses BuildKit by
-# default): apt packages, and the htslib tarball (SENRI_DOWNLOAD_CACHE, see cmake/htslib.cmake).
+# default): apt packages, and the htslib and jemalloc tarballs (SENRI_DOWNLOAD_CACHE, see
+# cmake/htslib.cmake).
 # `docker build --no-cache` also starts these caches afresh (BuildKit 0.34), so prefer plain
 # rebuilds. Clear them with `docker builder prune --filter type=exec.cachemount`.
 
@@ -30,12 +34,13 @@ COPY cmake ./cmake
 COPY src ./src
 COPY tests ./tests
 
+ARG SENRI_JEMALLOC=ON
 ENV SENRI_DOWNLOAD_CACHE=/var/cache/senri-downloads
 RUN --mount=type=cache,id=senri-downloads,target=/var/cache/senri-downloads \
     cmake -S . -B /build -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
-        -DSENRI_STATIC=ON -DSENRI_WERROR=ON \
+        -DSENRI_STATIC=ON -DSENRI_WERROR=ON -DSENRI_JEMALLOC=${SENRI_JEMALLOC} \
  && cmake --build /build \
  && ctest --test-dir /build --output-on-failure \
  && strip /build/senri \

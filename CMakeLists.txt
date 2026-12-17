@@ -8,7 +8,7 @@ set(CMAKE_C_FLAGS_RELEASE "-O2 -DNDEBUG" CACHE STRING "C flags for Release build
 set(CMAKE_CXX_FLAGS_RELEASE "-O2 -DNDEBUG" CACHE STRING "C++ flags for Release builds")
 
 project(senri
-    VERSION 0.1.0
+    VERSION 0.1.1
     DESCRIPTION "senri: variant caller for targeted and whole-genome sequencing"
     LANGUAGES C CXX)
 
@@ -21,6 +21,9 @@ option(SENRI_BUILD_TESTS "Build unit tests" ON)
 option(SENRI_WERROR      "Treat compiler warnings as errors" OFF)
 option(SENRI_SANITIZE    "Build with AddressSanitizer + UndefinedBehaviorSanitizer" OFF)
 option(SENRI_LIBDEFLATE  "Use libdeflate in htslib when available" ON)
+option(SENRI_JEMALLOC    "Link jemalloc as the allocator of the senri binary (on in the static release build)" OFF)
+set(SENRI_JEMALLOC_TARBALL "" CACHE FILEPATH
+    "Local jemalloc release tarball (offline builds); downloaded when empty")
 set(SENRI_HTSLIB_TARBALL "" CACHE FILEPATH
     "Local htslib release tarball (offline builds); downloaded when empty")
 
@@ -84,6 +87,12 @@ endif()
 # ---------------------------------------------------------------------------
 find_package(Threads REQUIRED)
 include(cmake/htslib.cmake)
+if(SENRI_JEMALLOC)
+    if(SENRI_SANITIZE)
+        message(FATAL_ERROR "SENRI_JEMALLOC and SENRI_SANITIZE cannot be combined")
+    endif()
+    include(cmake/jemalloc.cmake)
+endif()
 
 # ---------------------------------------------------------------------------
 # Sources
@@ -126,6 +135,9 @@ target_link_libraries(senri_lib PUBLIC senri_options htslib::htslib)
 
 add_executable(senri src/main.cpp)
 target_link_libraries(senri PRIVATE senri_lib)
+if(SENRI_JEMALLOC)
+    target_link_libraries(senri PRIVATE jemalloc::jemalloc)
+endif()
 
 install(TARGETS senri RUNTIME DESTINATION bin)
 

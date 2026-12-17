@@ -12,12 +12,17 @@ output in the same commit.
 - One of: GCC ≥ 14; Clang ≥ 18 with libstdc++ 14; Clang ≥ 20 with libc++ 20
 - zlib, libbz2, liblzma (libdeflate optional). htslib 1.22.1 is downloaded (pinned by SHA-256) and
   built automatically; `-DSENRI_HTSLIB_TARBALL=<file>` builds offline.
+- jemalloc 5.4.0, only with `-DSENRI_JEMALLOC=ON`: downloaded (pinned by SHA-256) and built
+  automatically; `-DSENRI_JEMALLOC_TARBALL=<file>` builds offline. The static release build turns
+  it on. It is off by default elsewhere, and cannot be combined with `SENRI_SANITIZE`, because
+  the sanitizers need their own allocator.
 - Optional: bcftools (the regression tests also check that every VCF parses);
   [aardvark](https://github.com/PacificBiosciences/aardvark) for truth-set benchmarks;
   `clang-format-20` and `clang-tidy-20` for lint.
 
 CMake options: `SENRI_STATIC`, `SENRI_BUILD_TESTS` (on), `SENRI_WERROR`,
-`SENRI_SANITIZE` (ASan + UBSan), `SENRI_LIBDEFLATE` (on), `SENRI_HTSLIB_TARBALL`,
+`SENRI_SANITIZE` (ASan + UBSan), `SENRI_LIBDEFLATE` (on), `SENRI_JEMALLOC`,
+`SENRI_HTSLIB_TARBALL`, `SENRI_JEMALLOC_TARBALL`,
 `SENRI_DOWNLOAD_CACHE` (default `~/.cache/senri/downloads`).
 
 ## Build and test
@@ -36,6 +41,8 @@ cmake --build build-asan && ctest --test-dir build-asan --output-on-failure -j 8
 
 # static Linux binary, as released (Debian trixie, glibc): writes out/senri
 docker build -f docker/debian-static.Dockerfile --target export --output type=local,dest=out .
+# the same with glibc's allocator instead of jemalloc
+docker build -f docker/debian-static.Dockerfile --build-arg SENRI_JEMALLOC=OFF --target export --output type=local,dest=out-glibc .
 ```
 
 Unit tests use doctest (`tests/third_party/doctest.h`) in `tests/unit/`, with their data in
@@ -91,7 +98,9 @@ calls change on purpose).
 - No `std::regex` (use `util/regex_engine`), no floating-point `std::from_chars` (use
   `util::parse_double`). Numbers that appear in output go through `util/num_format`, which
   defines how they are written.
-- Runtime dependencies: htslib and its compression libraries only.
+- Runtime dependencies: htslib and its compression libraries, and jemalloc as the allocator of
+  the release binary. Nothing else. The code must not call jemalloc's own API, so that every
+  build also works without it.
 - No global mutable state: an immutable `Config` is passed by const reference.
 - Formatting: `.clang-format`. Static analysis: `.clang-tidy`, every enabled check clean.
 
@@ -108,8 +117,8 @@ Changes go from a feature branch to `test`, then to `main`. CI
 which needs write access. Pull requests do not run CI. Jobs run in this order:
 
 1. **lint**: no Python, clang-format, clang-tidy.
-2. **static**: the Docker static build, which runs all the tests inside, then the Oncospan
-   accuracy gate.
+2. **static**: the Docker static build, which runs all the tests inside, a check that the
+   binary is static and uses jemalloc, then the Oncospan accuracy gate.
 3. **sanitizers**: ASan + UBSan, and TSan, on the tests and a subset of the panel. Their output
    must match the static binary's byte for byte.
 
@@ -117,4 +126,5 @@ which needs write access. Pull requests do not run CI. Jobs run in this order:
 
 Releases: bump `project(VERSION)` in `CMakeLists.txt` and push a tag `v<VERSION>`. The release
 workflow runs the whole CI with the Clang static analyzer, packages the static binary, and
-drafts a GitHub release. Its notes include `docs/release-notes/<tag>.md` when that file exists.
+drafts a GitHub release. Its notes include `docs/release-notes/<tag>.md` when that file exists:
+notes for the next version collect in `docs/release-notes/unreleased.md`; rename it before tagging.

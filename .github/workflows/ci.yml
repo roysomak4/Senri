@@ -94,6 +94,9 @@ jobs:
           file out/senri
           ldd out/senri 2>&1 | grep "not a dynamic executable"
           out/senri --version
+          # jemalloc prints its statistics at exit; glibc's allocator ignores MALLOC_CONF.
+          MALLOC_CONF=stats_print:true out/senri --version 2>&1 | grep "jemalloc statistics" ||
+            { echo "out/senri does not use jemalloc"; exit 1; }
       - name: Build the testkit (host)
         run: |
           cmake -S . -B build-tk -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14

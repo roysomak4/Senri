@@ -23,7 +23,7 @@ else()
     set(_cache_default "${CMAKE_BINARY_DIR}/_downloads")
 endif()
 set(SENRI_DOWNLOAD_CACHE "${_cache_default}" CACHE PATH
-    "Directory that keeps downloaded third-party sources (htslib) across build directories")
+    "Directory that keeps downloaded third-party sources (htslib, jemalloc) across build directories")
 
 if(SENRI_HTSLIB_TARBALL)
     set(_hts_url "${SENRI_HTSLIB_TARBALL}")

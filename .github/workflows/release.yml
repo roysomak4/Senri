@@ -89,7 +89,7 @@ jobs:
           build-tk/tests/testkit/senri-testkit release-notes --tag "$TAG" --checksums dist/SHA256SUMS \
             "${highlights[@]}" \
             --bench artifact/bench.txt --repo "${{ github.repository }}" \
-            --build "$(artifact/out/senri --version | head -1), GCC 14 (Debian trixie), static glibc" > dist/notes.md
+            --build "$(artifact/out/senri --version | head -1), GCC 14 (Debian trixie), static glibc, jemalloc" > dist/notes.md
           cat dist/notes.md
       - name: Create or update the draft
         run: |
