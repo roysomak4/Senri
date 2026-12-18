@@ -170,22 +170,27 @@ AlignedVars Builder::run() {
     }
     AlignedVars aligned;
     int last_position = 0;
-    data_.non_insertion_variants.for_each([&](const int& position, VariationMap& vars_at_cur_position) {
+    // Ascending order: create_insertion corrects the reference counts at position + 1, which must
+    // happen before that position is processed.
+    std::vector<int> positions = data_.non_insertion_variants.keys();
+    std::sort(positions.begin(), positions.end());
+    for (const int position : positions) {
+        VariationMap& vars_at_cur_position = *data_.non_insertion_variants.get(position);
         try {
             last_position = position;
             if (vars_at_cur_position.empty() && !data_.insertion_variants.contains(position)) {
-                return;
+                continue;
             }
             if (!vars_at_cur_position.sv || conf_.delete_duplicate_variants) {
                 if (position < scope_.region.start || position > scope_.region.end) {
-                    return;
+                    continue;
                 }
             }
             if (!vars_at_cur_position.sv && !data_.ref_coverage.contains(position)) {
-                return;
+                continue;
             }
             if (is_the_same_variation_on_ref(position, vars_at_cur_position)) {
-                return;
+                continue;
             }
             const int* cov = data_.ref_coverage.get(position);
             if (cov == nullptr || *cov == 0) {
@@ -194,7 +199,7 @@ AlignedVars Builder::run() {
                 }
                 std::println(stderr, "Error tcov: {} {} {} {} {}", scope_.region.chr, position, scope_.region.start,
                              scope_.region.end, vars_at_cur_position.sv->type);
-                return;
+                continue;
             }
             int total_pos_coverage = *cov;
             const int hicov = calc_hicov(vars_at_cur_position);
@@ -221,7 +226,7 @@ AlignedVars Builder::run() {
             if (maxfreq <= conf_.freq && !scope_.run.amplicon_based_calling) {
                 if (!conf_.bam.has_bam2()) {
                     aligned.erase(position);
-                    return;
+                    continue;
                 }
             }
             Vars& variations_at_pos = get_or_put_vars(aligned, position);
@@ -230,7 +235,7 @@ AlignedVars Builder::run() {
             print_exception_and_continue(e, "position", std::to_string(last_position), &scope_.region,
                                          scope_.exceptions);
         }
-    });
+    }
     return aligned;
 }
 

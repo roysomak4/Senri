@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <print>
+#include <tuple>
 
 #include "core/realigner.hpp"
 #include "io/reference.hpp"
@@ -40,6 +41,32 @@ int top_soft(const util::LinkedMap<int, int>& soft) {
     soft.for_each([&](int k, int c) { v.emplace_back(k, c); });
     std::stable_sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
     return v.empty() ? 0 : v[0].first;
+}
+
+// Unused soft clips at positions accepted by `in_window`, best supported first: most reads, then
+// closest to `anchor` (the edge of the mate cluster), then lowest position.
+template <class F>
+std::vector<int> clips_by_support(util::HashOrderMap<int, Sclip>& clips, int anchor, F&& in_window) {
+    struct Candidate {
+        int reads;
+        int distance;
+        int position;
+    };
+    std::vector<Candidate> v;
+    clips.for_each([&](int position, const Sclip& sc) {
+        if (!sc.used && in_window(position)) {
+            v.push_back({sc.vars_count, std::abs(position - anchor), position});
+        }
+    });
+    std::sort(v.begin(), v.end(), [](const Candidate& a, const Candidate& b) {
+        return std::tie(b.reads, a.distance, a.position) < std::tie(a.reads, b.distance, b.position);
+    });
+    std::vector<int> positions;
+    positions.reserve(v.size());
+    for (const Candidate& c : v) {
+        positions.push_back(c.position);
+    }
+    return positions;
 }
 
 // StructuralVariantsProcessor.PairsData
@@ -223,19 +250,11 @@ void SvProcessor::find_del() {
                 if (!loaded(del.mstart, del.mend)) {
                     reference(del.mstart, del.mend, 300);
                 }
-                bool done = false;
-                std::vector<int> keys = d_.soft_clips_3end.keys();
-                for (int i : keys) {
-                    if (done) {
-                        break;
-                    }
+                const std::vector<int> candidates = clips_by_support(d_.soft_clips_3end, del.end, [&](int i) {
+                    return i >= del.end - 3 && i - del.end < 3 * max_read_length_;
+                });
+                for (int i : candidates) {
                     Sclip& scv = *d_.soft_clips_3end.get(i);
-                    if (scv.used) {
-                        continue;
-                    }
-                    if (!(i >= del.end - 3 && i - del.end < 3 * max_read_length_)) {
-                        continue;
-                    }
                     const std::string seq = conseq(scv);
                     if (seq.empty() || static_cast<int>(seq.size()) < Config::kSeed2) {
                         continue;
@@ -279,7 +298,7 @@ void SvProcessor::find_del() {
                         std::println(stderr, "    Found DEL SV from 5' softclip happy reads: {} -{} Cnt: {} AdjCnt: {}",
                                      bp, dellen, del.vars_count, mcnt);
                     }
-                    done = true;
+                    break;  // the best supported clip that gives a deletion
                 }
             }
         } catch (const util::RecoverableError& e) {
@@ -362,19 +381,11 @@ void SvProcessor::find_del() {
                 if (!loaded(del.mstart, del.mend)) {
                     reference(del.mstart, del.mend, 300);
                 }
-                bool done = false;
-                std::vector<int> keys = d_.soft_clips_5end.keys();
-                for (int i : keys) {
-                    if (done) {
-                        break;
-                    }
+                const std::vector<int> candidates = clips_by_support(d_.soft_clips_5end, del.start, [&](int i) {
+                    return i <= del.start + 3 && del.start - i < 3 * max_read_length_;
+                });
+                for (int i : candidates) {
                     Sclip& scv = *d_.soft_clips_5end.get(i);
-                    if (scv.used) {
-                        continue;
-                    }
-                    if (!(i <= del.start + 3 && del.start - i < 3 * max_read_length_)) {
-                        continue;
-                    }
                     const std::string seq = conseq(scv);
                     if (seq.empty() || static_cast<int>(seq.size()) < Config::kSeed2) {
                         continue;
@@ -420,7 +431,7 @@ void SvProcessor::find_del() {
                         std::println(stderr, "    Found DEL SV from 3' softclip happy reads: {} -{} Cnt: {} AdjCnt: {}",
                                      bp, dellen, del.vars_count, mcnt);
                     }
-                    done = true;
+                    break;  // the best supported clip that gives a deletion
                 }
             }
         } catch (const util::RecoverableError& e) {
@@ -634,7 +645,7 @@ void SvProcessor::findsv() {
         int count;
     };
     // fillAndSortTmpSV: unused clips in CURSEG (the
-    // region), count desc, a stable sort of HashMap order.
+    // region), count desc, then position asc.
     const auto fill = [&](util::HashOrderMap<int, Sclip>& clips) {
         std::vector<SortPositionSclip> tmp;
         clips.for_each([&](int position, Sclip& sc) {
@@ -646,8 +657,9 @@ void SvProcessor::findsv() {
             }
             tmp.push_back({position, &sc, sc.vars_count});
         });
-        std::stable_sort(tmp.begin(), tmp.end(),
-                         [](const SortPositionSclip& a, const SortPositionSclip& b) { return a.count > b.count; });
+        std::sort(tmp.begin(), tmp.end(), [](const SortPositionSclip& a, const SortPositionSclip& b) {
+            return a.count != b.count ? a.count > b.count : a.position < b.position;
+        });
         return tmp;
     };
     const auto first_sv_used = [&](int p) {

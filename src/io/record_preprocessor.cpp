@@ -32,14 +32,16 @@ std::expected<RecordPreprocessor, BamError> RecordPreprocessor::create(const std
 }
 
 std::expected<bool, BamError> RecordPreprocessor::next_record(BamRecord& out) {
-    auto r = next_on_current_reader(out);
-    if (!r || *r) {
-        return r;
+    while (true) {
+        auto r = next_on_current_reader(out);
+        if (!r || *r || bams_.empty()) {
+            return r;
+        }
+        // This BAM is finished. Keep going until one has a record: any of them may have no reads in the region.
+        if (auto n = next_reader(); !n) {
+            return std::unexpected(n.error());
+        }
     }
-    if (auto n = next_reader(); !n) {
-        return std::unexpected(n.error());
-    }
-    return next_on_current_reader(out);
 }
 
 std::expected<void, BamError> RecordPreprocessor::next_reader() {

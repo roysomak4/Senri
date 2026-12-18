@@ -1,4 +1,5 @@
-// Local realignment (-k 1): CigarModifier against recorded upstream results.
+// Local realignment (-k 1): CigarModifier against recorded results. They come from VarDictJava,
+// except where a fix changed them on purpose: 12S1I68M2I7M1I68M4S (the wrong indel was rewritten).
 
 #include <cstdio>
 #include <doctest.h>

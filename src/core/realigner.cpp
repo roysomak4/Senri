@@ -2035,6 +2035,9 @@ void partial_pipeline(VariationData& data, RegionScope& scope, const Region& reg
     if (scope.bam_cache == nullptr || scope.bam.empty()) {
         return;
     }
+    if (region.end > 0 && region.end < region.start) {
+        return;  // an empty range has no reads
+    }
     static const util::Regex colon = util::Regex::compile(":").value();
     std::vector<std::string> bams;
     for (auto p : util::regex_split(scope.bam, colon)) {
@@ -2045,14 +2048,14 @@ void partial_pipeline(VariationData& data, RegionScope& scope, const Region& reg
     try {
         auto pre = io::RecordPreprocessor::create(bams, region, scope.conf, *scope.bam_cache);
         if (!pre) {
-            return;
+            throw FatalError(pre.error().message);
         }
         CigarParser parser(sub, true, max_read_length);
         parser.process_into(*pre, data);
-    } catch (const util::RecoverableError&) {
-        return;  // a sub-region that cannot be read is skipped, as upstream does
-    } catch (const FatalError&) {
-        return;
+    } catch (const util::RecoverableError& e) {
+        // A BAM that cannot be read (FatalError) stops the run, as it does in the main pass:
+        // going on would silently lose SV support.
+        print_exception_and_continue(e, "region", region.print_region(), &region, scope.exceptions);
     }
 }
 

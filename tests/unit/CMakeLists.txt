@@ -1,5 +1,7 @@
 add_executable(senri_unit_tests
     main.cpp
+    test_bam_reads.cpp
+    test_calling_order.cpp
     test_cli.cpp
     test_csv_slice_provider.cpp
     test_num_format.cpp

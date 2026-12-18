@@ -51,18 +51,17 @@ const Rx& rx(int id) {
         Rx("\\d+M\\d+[DI]\\d+M\\d+[DI]\\d+M\\d+[DI]\\d+M"),  // 20 DIGM_D_DI_DIGM_D_DI_DIGM_DI_DIGM
         Rx("\\d+M\\d+D\\d+M\\d+D\\d+M\\d+D\\d+M"),           // 21 DM_DD_DM_DD_DM_DD_DM
         Rx("(\\d+)D(\\d+)M(\\d+)([DI])(\\d+I)?"),            // 22 DIG_D_DIG_M_DIG_DI_DIGI
-        Rx("(\\d+)I(\\d+)M(\\d+)([DI])(\\d+I)?"),            // 23 DIG_I_DIG_M_DIG_DI_DIGI
-        Rx("(\\D)(\\d+)I(\\d+)M(\\d+)([DI])(\\d+I)?"),       // 24 NOTDIG_DIG_I_DIG_M_DIG_DI_DIGI
-        Rx("(\\d+)D(\\d+)D"),                                // 25 DIG_D_DIG_D
-        Rx("(\\d+)I(\\d+)I"),                                // 26 DIG_I_DIG_I
-        Rx("^(.*?)(\\d+)M$"),                                // 27 BEGIN_ANY_DIG_M_END
-        Rx("\\d+M$"),                                        // 28 DIG_M_END
-        Rx("^(\\d+)M"),                                      // 29 BEGIN_DIG_M
-        Rx("^(\\d+)S(\\d+)M"),                               // 30 DIG_S_DIG_M
-        Rx("\\d+M\\d+S$"),                                   // 31 DIG_M_DIG_S_END
-        Rx("^(.*?)(\\d+)M(\\d+)S$"),                         // 32 ANY_NUMBER_M_NUMBER_S_END
-        Rx("(\\d+)[MND]"),                                   // 33 ALIGNED_LENGTH_MND
-        Rx("(\\d+)[MIS]"),                                   // 34 SOFT_CLIPPED
+        Rx("(\\D)(\\d+)I(\\d+)M(\\d+)([DI])(\\d+I)?"),       // 23 NOTDIG_DIG_I_DIG_M_DIG_DI_DIGI
+        Rx("(\\d+)D(\\d+)D"),                                // 24 DIG_D_DIG_D
+        Rx("(\\d+)I(\\d+)I"),                                // 25 DIG_I_DIG_I
+        Rx("^(.*?)(\\d+)M$"),                                // 26 BEGIN_ANY_DIG_M_END
+        Rx("\\d+M$"),                                        // 27 DIG_M_END
+        Rx("^(\\d+)M"),                                      // 28 BEGIN_DIG_M
+        Rx("^(\\d+)S(\\d+)M"),                               // 29 DIG_S_DIG_M
+        Rx("\\d+M\\d+S$"),                                   // 30 DIG_M_DIG_S_END
+        Rx("^(.*?)(\\d+)M(\\d+)S$"),                         // 31 ANY_NUMBER_M_NUMBER_S_END
+        Rx("(\\d+)[MND]"),                                   // 32 ALIGNED_LENGTH_MND
+        Rx("(\\d+)[MIS]"),                                   // 33 SOFT_CLIPPED
     };
     return all[id];
 }
@@ -91,7 +90,6 @@ enum : int {
     DIGM_D_DI_DIGM_D_DI_DIGM_DI_DIGM,
     DM_DD_DM_DD_DM_DD_DM,
     DIG_D_DIG_M_DIG_DI_DIGI,
-    DIG_I_DIG_M_DIG_DI_DIGI,
     NOTDIG_DIG_I_DIG_M_DIG_DI_DIGI,
     DIG_D_DIG_D,
     DIG_I_DIG_I,
@@ -593,7 +591,9 @@ bool Modifier::combine_to_close_to_one(const Found& matcher, bool flag) {
                 ilen += util::parse_int(std::string_view(*istr).substr(0, istr->size() - 1)).value();
             }
         }
-        cigar_str_ = replace_first(DIG_I_DIG_M_DIG_DI_DIGI, cigar_str_, i2s(dlen) + "D" + i2s(ilen) + "I");
+        // Replace exactly what was matched (group 1 is the operator before it): a read that starts
+        // with an insertion can have an earlier I-M-indel, which is not the one measured here.
+        cigar_str_ = matcher.replace(matcher.str(1) + i2s(dlen) + "D" + i2s(ilen) + "I");
         flag = true;
     }
     return flag;

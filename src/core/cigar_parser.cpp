@@ -957,10 +957,11 @@ bool CigarParser::next_matched(int ci) const {
     return conf_.perform_local_realignment && static_cast<int>(cigar_.size()) > ci + 1 && element(ci + 1).op == 'M';
 }
 bool CigarParser::insertion_or_deletion_with_next_matched(int ci) const {
-    return conf_.perform_local_realignment && static_cast<int>(cigar_.size()) > ci + 2 &&
-           element(ci + 1).length <= conf_.vext && element(ci + 1).op == 'M' &&
-           (element(ci + 2).op == 'I' || element(ci + 2).op == 'D') && element(ci + 3).op != 'I' &&
-           element(ci + 3).op != 'D';
+    const int size = static_cast<int>(cigar_.size());
+    const auto is_indel = [&](int i) { return element(i).op == 'I' || element(i).op == 'D'; };
+    // The CIGAR may end right after the second indel.
+    return conf_.perform_local_realignment && size > ci + 2 && element(ci + 1).length <= conf_.vext &&
+           element(ci + 1).op == 'M' && is_indel(ci + 2) && (size == ci + 3 || !is_indel(ci + 3));
 }
 
 bool CigarParser::is_closer_then_vext_and_good_base(const std::string& query_sequence, const std::string& query_quality,
@@ -1561,7 +1562,7 @@ void CigarParser::append_segments(const std::string& query_sequence, const std::
     if (is_insertion) {
         if (element(ci + 2).op == 'I') {
             quality_segment += substr(query_quality, begin + m_len, indel_len);
-        } else {
+        } else if (begin + m_len < static_cast<int>(query_quality.size())) {  // else the read ends at the deletion
             quality_segment += char_at(query_quality, begin + m_len);
         }
     } else {
