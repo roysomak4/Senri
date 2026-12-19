@@ -29,15 +29,15 @@ variant caller (not actively maintained anymore) in C++23. The rewrite is focuse
 
 ## Install
 
-Download `senri-v0.1.1-linux-x86_64.tar.gz` from the
+Download `senri-v0.1.16-linux-x86_64.tar.gz` from the
 [Releases](https://github.com/roysomak4/Senri/releases) page. It holds a fully static binary
 that runs on any x86-64 Linux, with nothing else to install (the archive also holds `LICENSE`,
 `THIRD_PARTY_LICENSES` and this README):
 
 ```
 sha256sum -c SHA256SUMS
-tar xzf senri-v0.1.1-linux-x86_64.tar.gz
-sudo cp senri-v0.1.1-linux-x86_64/senri /usr/local/bin/
+tar xzf senri-v0.1.16-linux-x86_64.tar.gz
+sudo cp senri-v0.1.16-linux-x86_64/senri /usr/local/bin/
 senri --version
 ```
 

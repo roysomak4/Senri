@@ -8,7 +8,7 @@ set(CMAKE_C_FLAGS_RELEASE "-O2 -DNDEBUG" CACHE STRING "C flags for Release build
 set(CMAKE_CXX_FLAGS_RELEASE "-O2 -DNDEBUG" CACHE STRING "C++ flags for Release builds")
 
 project(senri
-    VERSION 0.1.1
+    VERSION 0.1.16
     DESCRIPTION "senri: variant caller for targeted and whole-genome sequencing"
     LANGUAGES C CXX)
 
