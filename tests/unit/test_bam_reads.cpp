@@ -5,6 +5,8 @@
 #include <doctest.h>
 #include <filesystem>
 #include <format>
+#include <fstream>
+#include <limits>
 #include <string>
 #include <unistd.h>
 #include <unordered_set>
@@ -262,4 +264,15 @@ TEST_CASE("get_reference does not read a range that is already loaded") {
     REQUIRE(io::get_reference(provider, {"chr1", 1200, 2500, ""}, 100, ref, conf, lengths));
     CHECK(provider.calls == 2);
     CHECK(ref.reference_sequences.at(2400) == 'A');
+}
+
+TEST_CASE("chr_lengths: a contig longer than an int") {
+    const fs::path path = fs::temp_directory_path() / std::format("senri-long-contig-{}.sam", ::getpid());
+    std::ofstream(path) << "@HD\tVN:1.6\n@SQ\tSN:chr1\tLN:1000\n@SQ\tSN:huge\tLN:5000000000\n";
+    const auto file = io::BamFile::open(path.string());
+    fs::remove(path);
+    REQUIRE(file.has_value());
+    const ChrLengths lengths = file->chr_lengths();
+    CHECK(lengths.at("chr1") == 1000);
+    CHECK(lengths.at("huge") == std::numeric_limits<int>::max());  // was 705032704
 }

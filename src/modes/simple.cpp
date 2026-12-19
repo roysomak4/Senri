@@ -57,7 +57,7 @@ std::string simple_output_line(const core::Variant* v, const Region& region, con
     const int end_position = null_variant ? position : x.end_position;
     const std::string ref_allele = null_variant ? "" : x.refallele;
     const std::string var_allele = null_variant ? "" : x.varallele;
-    const std::string genotype = null_variant ? "" : x.genotype.value_or("0");
+    const std::string genotype = null_variant ? "" : x.genotype.value_or(".");
     const std::string bias = null_variant ? "0;0" : x.strand_bias_flag;
     const std::string left = null_variant ? "" : (x.leftseq.empty() ? "0" : x.leftseq);
     const std::string right = null_variant ? "" : (x.rightseq.empty() ? "0" : x.rightseq);

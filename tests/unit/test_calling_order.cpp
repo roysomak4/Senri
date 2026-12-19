@@ -147,3 +147,22 @@ TEST_CASE("realign_indels: bases past the end of the loaded reference are not mi
     CHECK(past_end->get("A") != nullptr);
     CHECK(f.data.insertion_variants.get(1990)->get("+AAA")->vars_count == 10);
 }
+
+TEST_CASE("filter_all_sv_structures: the mean mate distance of mates far away") {
+    Fixture f;
+    core::Sclip cluster;
+    for (int i = 0; i < 12; ++i) {  // the sum, 2.4e9, does not fit in an int
+        core::Mate m;
+        m.mate_start_ms = 1000 + i;
+        m.mate_end_me = 1100 + i;
+        m.mate_length_mlen = i < 8 ? 200000000 : 199999999;
+        m.start_s = 100 + i;
+        m.end_e = 200 + i;
+        cluster.mates.push_back(m);
+    }
+    f.data.sv_structures.svfdel.push_back(cluster);
+    core::filter_all_sv_structures(f.data, f.scope);
+    CHECK(f.exceptions.count == 0);
+    CHECK(f.data.sv_structures.svfdel[0].vars_count == 12);
+    CHECK(f.data.sv_structures.svfdel[0].mlen == 200000000);  // 199999999.67, rounded
+}

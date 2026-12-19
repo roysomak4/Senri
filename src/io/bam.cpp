@@ -1,5 +1,6 @@
 #include "io/bam.hpp"
 
+#include <algorithm>
 #include <limits>
 
 #include "util/number_parse.hpp"
@@ -124,7 +125,8 @@ ChrLengths BamFile::chr_lengths() const {
     const int n = sam_hdr_nref(hdr_.get());
     for (int i = 0; i < n; ++i) {
         const hts_pos_t len = sam_hdr_tid2len(hdr_.get(), i);
-        m[sam_hdr_tid2name(hdr_.get(), i)] = static_cast<int>(len);
+        m[sam_hdr_tid2name(hdr_.get(), i)] =
+            static_cast<int>(std::min<hts_pos_t>(len, std::numeric_limits<int>::max()));
     }
     return m;
 }

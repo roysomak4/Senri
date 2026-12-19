@@ -12,7 +12,6 @@ namespace senri::stats {
 namespace {
 
 // ---- commons-math3 3.6.1 SaddlePointExpansion (Apache License 2.0; see THIRD_PARTY_LICENSES) ----
-constexpr double kHalfLog2Pi = 0x1.d67f1c864beb4p-1;
 constexpr double kExactStirlingErrors[] = {
     0x0.0p0,
     0x1.3a37a020b8c22p-3,
@@ -51,21 +50,6 @@ constexpr double kS1 = 0.00277777777777777777778;       // 1/360
 constexpr double kS2 = 0.00079365079365079365079365;    // 1/1260
 constexpr double kS3 = 0.000595238095238095238095238;   // 1/1680
 constexpr double kS4 = 0.0008417508417508417508417508;  // 1/1188
-constexpr double kTwoPi = 6.283185307179586;            // MathUtils.TWO_PI
-
-// SaddlePointExpansion.getStirlingError, for the integer arguments used here.
-double stirling_error(double z) {
-    if (z < 15.0) {
-        const double z2 = 2.0 * z;
-        if (std::floor(z2) == z2) {
-            return kExactStirlingErrors[static_cast<int>(z2)];
-        }
-        // Gamma.logGamma path: never reached (z is an integer count)
-        return std::lgamma(z + 1.0) - (z + 0.5) * std::log(z) + z - kHalfLog2Pi;
-    }
-    const double z2 = z * z;
-    return (kS0 - (kS1 - (kS2 - (kS3 - kS4 / z2) / z2) / z2) / z2) / z;
-}
 
 // SaddlePointExpansion.getDeviancePart
 double deviance_part(double x, double mu) {
@@ -88,32 +72,11 @@ double deviance_part(double x, double mu) {
     return x * std::log(x / mu) + mu - x;
 }
 
-// SaddlePointExpansion.logBinomialProbability
-double log_binomial_probability(int x, int n, double p, double q) {
-    if (x == 0) {
-        if (p < 0.1) {
-            return -deviance_part(n, n * q) - n * p;
-        }
-        return n * std::log(q);
-    }
-    if (x == n) {
-        if (q < 0.1) {
-            return -deviance_part(n, n * p) - n * q;
-        }
-        return n * std::log(p);
-    }
-    double ret = stirling_error(n) - stirling_error(x) - stirling_error(n - x) - deviance_part(x, n * p) -
-                 deviance_part(n - x, n * q);
-    const double f = (kTwoPi * x * (n - x)) / n;
-    return -0.5 * std::log(f) + ret;
-}
-
-// ---- R flavour (R 4.3 dhyper via dbinom_raw): the same saddle-point method (Loader 2000) with
-// R's numerical choices, which make results differ from commons-math in the last bits:
-//   - the exact Stirling-error table is used for n <= 15 (commons: n < 15);
+// ---- R 4.3 dhyper via dbinom_raw: the same saddle-point method (Loader 2000) with R's numerical choices,
+// so that the results equal R's to the last digit:
+//   - the exact Stirling-error table is used for n <= 15;
 //   - the Stirling series is shortened for large n (> 500, > 80, > 35 terms);
-//   - the normalising term is log(2 pi) + log(x) + log1p(-x/n) (commons: log(2 pi x (n-x) / n)).
-// The deviance part and the x == 0 / x == n branches are the same as commons-math.
+//   - the normalising term is log(2 pi) + log(x) + log1p(-x/n).
 constexpr double kLn2Pi = 1.837877066409345483560659472811;  // M_LN_2PI
 
 double r_stirling_error(double n) {
@@ -224,11 +187,6 @@ double r_phyper(double x, double nr, double nb, double n, bool lower_tail) {
     return lower_tail ? d * pd : (0.5 - d * pd + 0.5);
 }
 
-double hypergeometric_probability(int population, int successes, int sample, int x) {
-    const double lp = hypergeometric_log_probability(population, successes, sample, x);
-    return lp == -std::numeric_limits<double>::infinity() ? 0 : std::exp(lp);
-}
-
 // UnirootZeroIn.zeroinC
 double zeroin(double ax, double bx, const std::function<double(double)>& f, double tol) {
     const double epsilon = std::ldexp(1.0, -52);  // Math.ulp(1.0)
@@ -301,79 +259,8 @@ double round_as_r(double value) {
 
 }  // namespace
 
-double stream_sum(const std::vector<double>& values) {
-    double s0 = 0;
-    double s1 = 0;
-    double simple = 0;
-    for (double value : values) {
-        const double tmp = value - s1;
-        const double sum = s0;
-        const double velvel = sum + tmp;
-        s1 = (velvel - sum) - tmp;
-        s0 = velvel;
-        simple += value;
-    }
-    const double tmp = s0 - s1;
-    if (std::isnan(tmp) && std::isinf(simple)) {
-        return simple;
-    }
-    return tmp;
-}
-
-double hypergeometric_log_probability(int population, int successes, int sample, int x) {
-    const int lower = std::max(0, successes - (population - sample));
-    const int upper = std::min(sample, successes);
-    if (x < lower || x > upper) {
-        return -std::numeric_limits<double>::infinity();
-    }
-    const double p = static_cast<double>(sample) / static_cast<double>(population);
-    const double q = static_cast<double>(population - sample) / static_cast<double>(population);
-    const double p1 = log_binomial_probability(x, successes, p, q);
-    const double p2 = log_binomial_probability(sample - x, population - successes, p, q);
-    const double p3 = log_binomial_probability(sample, population, p, q);
-    return p1 + p2 - p3;
-}
-
-double hypergeometric_cumulative(int population, int successes, int sample, int x) {
-    const int lower = std::max(0, successes - (population - sample));
-    const int upper = std::min(sample, successes);
-    if (x < lower) {
-        return 0.0;
-    }
-    if (x >= upper) {
-        return 1.0;
-    }
-    // innerCumulativeProbability(lower, x, 1)
-    int x0 = lower;
-    double ret = hypergeometric_probability(population, successes, sample, x0);
-    while (x0 != x) {
-        x0 += 1;
-        ret += hypergeometric_probability(population, successes, sample, x0);
-    }
-    return ret;
-}
-
-double hypergeometric_upper_cumulative(int population, int successes, int sample, int x) {
-    const int lower = std::max(0, successes - (population - sample));
-    const int upper = std::min(sample, successes);
-    if (x <= lower) {
-        return 1.0;
-    }
-    if (x > upper) {
-        return 0.0;
-    }
-    int x0 = upper;
-    double ret = hypergeometric_probability(population, successes, sample, x0);
-    while (x0 != x) {
-        x0 -= 1;
-        ret += hypergeometric_probability(population, successes, sample, x0);
-    }
-    return ret;
-}
-
-// FisherFlavor::r skips the 7-dp rounding of the log-densities (see fisher.hpp).
-FisherExact::FisherExact(int ref_fwd, int ref_rev, int alt_fwd, int alt_rev, FisherFlavor flavor)
-    : flavor_(flavor), m_(ref_fwd + ref_rev), n_(alt_fwd + alt_rev), k_(ref_fwd + alt_fwd), x_(ref_fwd) {
+FisherExact::FisherExact(int ref_fwd, int ref_rev, int alt_fwd, int alt_rev)
+    : m_(ref_fwd + ref_rev), n_(alt_fwd + alt_rev), k_(ref_fwd + alt_fwd), x_(ref_fwd) {
     lo_ = std::max(0, k_ - n_);
     hi_ = std::min(k_, m_);
     for (int j = lo_; j <= hi_; ++j) {
@@ -386,12 +273,8 @@ FisherExact::FisherExact(int ref_fwd, int ref_rev, int alt_fwd, int alt_rev, Fis
             continue;
         }
         // R: logdc <- dhyper(support, m, n, k, log = TRUE)
-        double value = flavor == FisherFlavor::jvm ? hypergeometric_log_probability(m_ + n_, m_, k_, element)
-                                                   : r_dhyper_log(element, m_, n_, k_);
-        if (std::isnan(value)) {
-            value = 0.0;
-        }
-        logdc_.push_back(flavor == FisherFlavor::jvm ? util::round_half_even(value, 7) : value);
+        const double value = r_dhyper_log(element, m_, n_, k_);
+        logdc_.push_back(std::isnan(value) ? 0.0 : value);
     }
     // calculatePValue
     p_less_ = pnhyper(x_, false);
@@ -405,15 +288,7 @@ FisherExact::FisherExact(int ref_fwd, int ref_rev, int alt_fwd, int alt_rev, Fis
             kept.push_back(el);
         }
     }
-    if (flavor_ == FisherFlavor::jvm) {
-        double total = 0.0;
-        for (double el : kept) {
-            total += el;
-        }
-        p_two_sided_ = total;
-    } else {
-        p_two_sided_ = sum(kept);
-    }
+    p_two_sided_ = sum(kept);
 }
 
 double FisherExact::mle(double x) const {
@@ -480,12 +355,8 @@ double FisherExact::pnhyper(int q, bool upper_tail) const {
     if (m_ + n_ == 0) {
         return 1.0;
     }
-    if (flavor_ == FisherFlavor::r) {
-        // R: pnhyper(q, ncp = 1) is phyper(x - 1, m, n, k, lower.tail = FALSE) or phyper(x, m, n, k)
-        return upper_tail ? r_phyper(q - 1, m_, n_, k_, false) : r_phyper(q, m_, n_, k_, true);
-    }
-    return upper_tail ? hypergeometric_upper_cumulative(m_ + n_, m_, k_, q)
-                      : hypergeometric_cumulative(m_ + n_, m_, k_, q);
+    // R: pnhyper(q, ncp = 1) is phyper(x - 1, m, n, k, lower.tail = FALSE) or phyper(x, m, n, k)
+    return upper_tail ? r_phyper(q - 1, m_, n_, k_, false) : r_phyper(q, m_, n_, k_, true);
 }
 
 std::string FisherExact::odd_ratio() const {
@@ -499,11 +370,8 @@ std::string FisherExact::odd_ratio() const {
     return util::double_to_string(round_as_r(r));
 }
 
-// DoubleStream.sum (Kahan). R: sum() accumulates in long double (rsum, LDOUBLE).
-double FisherExact::sum(const std::vector<double>& values) const {
-    if (flavor_ == FisherFlavor::jvm) {
-        return stream_sum(values);
-    }
+// R's sum() accumulates in long double (rsum, LDOUBLE).
+double FisherExact::sum(const std::vector<double>& values) {
     long double s = 0;
     for (double v : values) {
         s += v;

@@ -55,56 +55,54 @@ std::vector<std::string> split_colon(const std::string& s) {
     return out;
 }
 
+// The first of one sample's BAMs (a.bam:b.bam).
+std::string first_bam(const std::string& bams) { return bams.substr(0, bams.find(':')); }
+
+// The sample name when neither -N nor -n gives one: from the usual file name patterns, else the file name.
+std::string name_from_bam(const std::string& path) {
+    static const util::Regex sample_re = util::Regex::compile(kSamplePattern).value();
+    static const util::Regex sample_re2 = util::Regex::compile(kSamplePattern2).value();
+    for (const util::Regex* re : {&sample_re, &sample_re2}) {
+        if (auto name = find_group1(*re, path); name && !name->empty()) {
+            return *name;
+        }
+    }
+    const std::string file = path.substr(path.rfind('/') + 1);
+    const std::string stem = file.substr(0, file.rfind('.'));
+    return stem.empty() ? file : stem;
+}
+
 }  // namespace
 
 std::expected<std::pair<std::string, std::string>, std::string> sample_names(const Config& conf) {
-    std::optional<std::string> sample;
+    const bool paired = conf.bam.has_bam2();
+    std::string sample;
     std::string samplem;
-    std::optional<util::Regex> user_re;
-    if (conf.sample_name_regexp && !conf.sample_name_regexp->empty()) {
-        auto re = util::Regex::compile(*conf.sample_name_regexp);
+    if (conf.sample_name && !conf.sample_name->empty()) {
+        const std::string& name = *conf.sample_name;
+        const auto bar = paired ? name.find('|') : std::string::npos;
+        sample = name.substr(0, bar);
+        if (bar != std::string::npos) {
+            samplem = name.substr(bar + 1, name.find('|', bar + 1) - bar - 1);
+        }
+    } else if (conf.sample_name_regexp && !conf.sample_name_regexp->empty()) {
+        const auto re = util::Regex::compile(*conf.sample_name_regexp);
         if (!re) {
             return std::unexpected("unsupported -n regular expression: " + re.error());
         }
-        user_re.emplace(std::move(*re));
-    }
-    static const util::Regex sample_re = util::Regex::compile(kSamplePattern).value();
-    static const util::Regex sample_re2 = util::Regex::compile(kSamplePattern2).value();
-
-    if (conf.sample_name) {
-        sample = *conf.sample_name;
-    } else {
-        sample = find_group1(user_re ? *user_re : sample_re, conf.bam.raw);
-    }
-    if (!sample) {
-        sample = find_group1(sample_re2, conf.bam.raw);
-    }
-
-    if (conf.region_of_interest && conf.bam.has_bam2()) {
-        // getSampleNamesSomatic
-        if (conf.sample_name_regexp) {
-            auto re = util::Regex::compile(*conf.sample_name_regexp);
-            if (!re) {
-                return std::unexpected("unsupported -n regular expression: " + re.error());
-            }
-            if (auto m = re->find(conf.bam.bam1())) {
-                auto g = m->group(conf.bam.bam1(), 1);
-                sample = g ? std::optional<std::string>(std::string(*g)) : std::nullopt;
-            }
-            if (auto m = re->find(conf.bam.bam2())) {
-                auto g = m->group(conf.bam.bam2(), 1);
-                samplem = g ? std::string(*g) : std::string("null");
-            }
-        } else if (conf.sample_name) {
-            static const util::Regex bar = util::Regex::compile("\\|").value();
-            auto split = util::regex_split(*conf.sample_name, bar);
-            if (!split.empty()) {
-                sample = std::string(split[0]);
-                samplem = split.size() > 1 ? std::string(split[1]) : std::string(split[0]) + "_match";
+        sample = find_group1(*re, conf.bam.bam_x()).value_or("");
+        if (paired) {
+            const std::string normal = first_bam(conf.bam.bam2());
+            samplem = find_group1(*re, normal).value_or("");
+            if (samplem.empty()) {
+                samplem = name_from_bam(normal);
             }
         }
     }
-    return std::pair{sample.value_or("null"), samplem};
+    if (sample.empty()) {
+        sample = name_from_bam(conf.bam.bam_x());
+    }
+    return std::pair{sample, samplem};
 }
 
 std::expected<RunContext, std::string> init_resources(const Config& conf) {
@@ -321,26 +319,14 @@ int run(const Config& conf) {
         if (!vcf_output) {
             return;
         }
-        std::string vcf_sample = ctx->sample;
-        std::string vcf_samplem;
-        if (somatic) {
-            vcf_samplem = ctx->samplem;
-            if (vcf_samplem.empty() && conf.sample_name && conf.sample_name->contains('|')) {
-                const auto bar = conf.sample_name->find('|');
-                vcf_sample = conf.sample_name->substr(0, bar);
-                const auto bar2 = conf.sample_name->find('|', bar + 1);  // split(/\|/): field 2 only
-                vcf_samplem =
-                    conf.sample_name->substr(bar + 1, bar2 == std::string::npos ? std::string::npos : bar2 - bar - 1);
-            }
-        }
         annotate::VcfHeaderInfo info;
         info.source = cli::version_string();
-        info.sample = vcf_sample;
-        info.samplem = vcf_samplem;
+        info.sample = ctx->sample;
+        info.samplem = ctx->samplem;
         info.reference = conf.fasta;
         info.contigs = ctx->contigs;
         std::print("{}", vcf.header(info));
-        std::print("{}", vcf.records(vcf_sample));
+        std::print("{}", vcf.records(ctx->sample));
     };
 
     if (splicing) {

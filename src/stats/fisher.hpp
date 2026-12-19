@@ -1,26 +1,18 @@
 #pragma once
 
-// R's fisher.test for 2x2 tables: p-values and the conditional-MLE odds ratio. Uses ports of
-// commons-math3 HypergeometricDistribution / SaddlePointExpansion (Apache License 2.0).
-// Verified against the JVM: tests/unit/data/fisher_vectors.tsv.
-//
-// Two flavours:
-//   jvm   the upstream FisherExact, used for the `--fisher` TSV columns.
-//   r     R 4.3's fisher.test as run by teststrandbias.R / testsomatic.R, used by the VCF
-//         annotation layer: no 7-dp rounding of the log-densities (FisherExact.logdcDhyper),
-//         long-double sums (R's sum()), and dhyper with R's numerical choices (see fisher.cpp).
-//         Equal to R on every table in tests/unit/data/fisher_r_vectors.tsv
+// R's fisher.test for 2x2 tables: p-values and the conditional-MLE odds ratio, as R 4.3 computes them
+// (dhyper and phyper with R's numerical choices, long-double sums; see fisher.cpp). Used by the `--fisher`
+// TSV columns and the VCF annotation. Equal to R on every table in tests/unit/data/fisher_r_vectors.tsv.
+// The deviance part and the Stirling-error table are from commons-math3 SaddlePointExpansion (Apache License 2.0).
 
 #include <string>
 #include <vector>
 
 namespace senri::stats {
 
-enum class FisherFlavor { jvm, r };
-
 class FisherExact {
 public:
-    FisherExact(int ref_fwd, int ref_rev, int alt_fwd, int alt_rev, FisherFlavor flavor = FisherFlavor::jvm);
+    FisherExact(int ref_fwd, int ref_rev, int alt_fwd, int alt_rev);
 
     [[nodiscard]] double p_value() const;          // getPValue: two-sided, rounded like R (5 dp)
     [[nodiscard]] std::string odd_ratio() const;   // getOddRatio: "Inf", integer, or Double.toString
@@ -34,9 +26,8 @@ private:
     [[nodiscard]] std::vector<double> dnhyper(double ncp) const;
     [[nodiscard]] double pnhyper(int q, bool upper_tail) const;
 
-    [[nodiscard]] double sum(const std::vector<double>& values) const;
+    [[nodiscard]] static double sum(const std::vector<double>& values);
 
-    FisherFlavor flavor_;
     int m_;
     int n_;
     int k_;
@@ -49,13 +40,5 @@ private:
     double p_greater_ = 0;
     double p_two_sided_ = 0;
 };
-
-// DoubleStream.sum() (JDK 21): Kahan summation (Collectors.sumWithCompensation / computeFinalSum).
-[[nodiscard]] double stream_sum(const std::vector<double>& values);
-
-// commons-math3 HypergeometricDistribution(populationSize, numberOfSuccesses, sampleSize)
-[[nodiscard]] double hypergeometric_log_probability(int population, int successes, int sample, int x);
-[[nodiscard]] double hypergeometric_cumulative(int population, int successes, int sample, int x);
-[[nodiscard]] double hypergeometric_upper_cumulative(int population, int successes, int sample, int x);
 
 }  // namespace senri::stats

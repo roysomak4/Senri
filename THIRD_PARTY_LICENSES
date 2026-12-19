@@ -65,9 +65,8 @@ SOFTWARE.
 Apache Commons Math 3.6.1 (https://commons.apache.org/proper/commons-math/)
 ================================================================================
 
-src/stats/fisher.cpp and fisher.hpp contain C++ ports of HypergeometricDistribution and
-SaddlePointExpansion from Apache Commons Math 3.6.1, licensed under the Apache License,
-version 2.0. Its NOTICE file:
+src/stats/fisher.cpp contains a C++ port of parts of SaddlePointExpansion from Apache Commons
+Math 3.6.1, licensed under the Apache License, version 2.0. Its NOTICE file:
 
 Apache Commons Math
 Copyright 2001-2016 The Apache Software Foundation

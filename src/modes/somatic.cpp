@@ -84,7 +84,7 @@ struct SampleCols {
     int ref_reverse = 0;
     int var_forward = 0;
     int var_reverse = 0;
-    std::string genotype = "0";
+    std::string genotype = ".";  // none: no such variant in this sample
     double frequency = 0;
     std::string strand_bias_flag = "0";
     double mean_position = 0;
@@ -109,7 +109,7 @@ struct SampleCols {
         c.ref_reverse = v->ref_reverse_coverage;
         c.var_forward = v->vars_count_on_forward;
         c.var_reverse = v->vars_count_on_reverse;
-        c.genotype = v->genotype.value_or("0");
+        c.genotype = v->genotype.value_or(".");
         c.frequency = v->frequency;
         c.strand_bias_flag = v->strand_bias_flag;
         c.mean_position = v->mean_position;

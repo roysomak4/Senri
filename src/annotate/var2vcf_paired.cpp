@@ -4,7 +4,7 @@
 //
 // Input rows are the Somatic 55-column TSV (SomaticOutputVariant without --fisher). The R
 // step adds three Fisher tests per row (tumour strands, normal strands, tumour vs normal, the
-// last as the smaller of the one-sided p-values), stats::FisherFlavor::r; the Perl step computes
+// last as the smaller of the one-sided p-values), stats::FisherExact; the Perl step computes
 // the tumour and normal FILTER lists, STATUS, QUAL, GT and both FORMAT columns.
 //
 // Deliberate differences from the Perl script, as in the single-sample port (var2vcf.hpp):
@@ -104,8 +104,7 @@ struct Strand {
 Strand strand_test(const std::vector<std::string>& f, std::size_t rfwd, std::size_t rrev, std::size_t vfwd,
                    std::size_t vrev) {
     const stats::FisherExact fisher(static_cast<int>(num(f, rfwd)), static_cast<int>(num(f, rrev)),
-                                    static_cast<int>(num(f, vfwd)), static_cast<int>(num(f, vrev)),
-                                    stats::FisherFlavor::r);
+                                    static_cast<int>(num(f, vfwd)), static_cast<int>(num(f, vrev)));
     Strand s;
     s.sbf = fisher.p_value();
     s.sbf_text = util::rounded_value_to_print(s.sbf, 5);
@@ -338,8 +337,7 @@ std::string Var2Vcf::paired_records(const std::string& sample_name) const {
                 const Strand s2 = strand_test(f, kRfwd2, kRrev2, kVfwd2, kVrev2);
                 const int tref = std::max(0, static_cast<int>(dp1 - vd1));
                 const int rref = std::max(0, static_cast<int>(dp2 - vd2));
-                const stats::FisherExact tn(static_cast<int>(vd1), tref, static_cast<int>(vd2), rref,
-                                            stats::FisherFlavor::r);
+                const stats::FisherExact tn(static_cast<int>(vd1), tref, static_cast<int>(vd2), rref);
                 const double pv_greater = tn.p_value_greater();
                 const double pv_less = tn.p_value_less();
                 // `if (h$p.value < pv)` takes "less"; both estimates are the same conditional MLE.

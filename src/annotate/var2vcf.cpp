@@ -308,8 +308,7 @@ std::string Var2Vcf::records(const std::string& sample_name) const {
 
                 // teststrandbias.R: fisher.test(matrix(c(RefFwd, RefRev, AltFwd, AltRev), nrow = 2))
                 const stats::FisherExact fisher(static_cast<int>(rfwd), static_cast<int>(rrev),
-                                                static_cast<int>(num(f, kVfwd)), static_cast<int>(num(f, kVrev)),
-                                                stats::FisherFlavor::r);
+                                                static_cast<int>(num(f, kVfwd)), static_cast<int>(num(f, kVrev)));
                 const double sbf = fisher.p_value();
                 const std::string sbf_text = util::rounded_value_to_print(sbf, 5);
                 double oddratio = fisher.odds_ratio();

@@ -9,6 +9,7 @@ add_executable(senri_unit_tests
     test_realign.cpp
     test_reject.cpp
     test_region_builder.cpp
+    test_sample_names.cpp
     test_stats_containers.cpp
 )
 target_include_directories(senri_unit_tests SYSTEM PRIVATE ${PROJECT_SOURCE_DIR}/tests/third_party)

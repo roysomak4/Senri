@@ -673,14 +673,12 @@ std::string Realigner::realignins(const CountMap& position_to_insertion_count) {
                                 }
                             }
                             if (flag > 0) {
-                                // insertionVariants.get(position): put(tvn, get(vn)); remove(vn)
                                 VariationMap* at_pos = iv.get(position);
                                 if (at_pos == nullptr) {
                                     util::throw_npe("insertionVariants.get(position)");
                                 }
-                                if (!at_pos->rename(vn, tvn)) {
-                                    at_pos->put(tvn, Variation{});
-                                }
+                                // Once per insertion: find_mm3 marks the clip at a second position as used.
+                                at_pos->rename(vn, tvn);
                                 NEWINS = tvn;
                             }
                         }
@@ -2066,6 +2064,7 @@ namespace {
 // Cluster (Mate + cnt)
 struct Cluster {
     int cnt = 0;
+    long long mate_length_sum = 0;  // mates can be 10^8 bases away, so a few of them exceed an int
     Mate m;
 };
 
@@ -2093,7 +2092,7 @@ Cluster check_cluster(std::vector<Mate>& mates, int rlen, const Config& conf) {
         }
         Cluster& c = clusters[cur];
         c.cnt++;
-        c.m.mate_length_mlen += mate_m.mate_length_mlen;
+        c.mate_length_sum += mate_m.mate_length_mlen;
         if (mate_m.mate_end_me > c.m.mate_end_me) {
             c.m.mate_end_me = mate_m.mate_end_me;
         }
@@ -2122,7 +2121,7 @@ Cluster check_cluster(std::vector<Mate>& mates, int rlen, const Config& conf) {
     Cluster r;
     if (first.cnt / static_cast<double>(mates.size()) >= 0.60) {
         r = first;
-        r.m.mate_length_mlen = first.m.mate_length_mlen / first.cnt;
+        r.m.mate_length_mlen = static_cast<int>(std::lround(static_cast<double>(first.mate_length_sum) / first.cnt));
     }
     return r;
 }

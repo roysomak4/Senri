@@ -6,7 +6,7 @@
 //
 // Input rows are the 36-column TSV rows (optionally with the CRISPR column), exactly as
 // SimpleOutputVariant prints them without --fisher. The R step adds the strand-bias Fisher test
-// on columns 10-13 (stats::FisherFlavor::r); the Perl step computes FILTER, QUAL, GT and AD.
+// on columns 10-13 (stats::FisherExact); the Perl step computes FILTER, QUAL, GT and AD.
 //
 // Values are written as the TSV formats them. The R + Perl chain prints the same numbers
 // as R re-formats them (write.table, 15 significant digits), so the two agree numerically.
