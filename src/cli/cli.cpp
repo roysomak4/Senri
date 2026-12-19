@@ -62,7 +62,8 @@ constexpr OptionSpec kOptions[] = {
     {"D", "debug", ArgKind::none, ValueType::string, "",
      "Debug mode.  Will print some error messages and append full genotype at the end."},
     {"t", "dedup", ArgKind::none, ValueType::string, "",
-     "Indicate to remove duplicated reads.  Only one pair with same start positions will be kept"},
+     "Indicate to remove duplicated reads.  Only one of the read pairs whose two ends have the same positions "
+     "and strands will be kept.  UMIs are not used.  Reads already flagged as duplicates are removed by -F."},
     {"3", "", ArgKind::none, ValueType::string, "",
      "Indicate to move indels to 3-prime if alternative alignment can be achieved."},
     {"K", "", ArgKind::none, ValueType::string, "", "Include Ns in the total depth calculation"},

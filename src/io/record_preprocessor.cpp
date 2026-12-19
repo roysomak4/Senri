@@ -1,6 +1,9 @@
 #include "io/record_preprocessor.hpp"
 
+#include <cstdlib>
+#include <functional>
 #include <string_view>
+#include <utility>
 
 namespace senri::io {
 
@@ -20,7 +23,103 @@ double downsample_draw(std::string_view read_name, std::uint64_t seed) {
     return static_cast<double>(h >> 11U) * 0x1.0p-53;
 }
 
+// How far an alignment reaches: clipped bases (S and H) before it, reference bases, clipped bases after it.
+struct CigarSpan {
+    int clip_before = 0;
+    int reference = 0;
+    int clip_after = 0;
+
+    void add(char op, int length) {
+        if (op == 'S' || op == 'H') {
+            (reference == 0 ? clip_before : clip_after) += length;
+        } else if (op == 'M' || op == 'D' || op == 'N' || op == '=' || op == 'X') {
+            reference += length;
+        }
+    }
+
+    // Reference position of the first sequenced base if the clipped bases were aligned too. Unlike the alignment
+    // start it does not depend on clipping, so it stays apart for different fragments clipped at one breakpoint.
+    [[nodiscard]] int five_prime(int start, bool reverse) const {
+        return reverse ? start + reference - 1 + clip_after : start - clip_before;
+    }
+};
+
+CigarSpan span_of(const BamRecord& record) {
+    CigarSpan span;
+    const bam1_t* b = record.raw();
+    const std::uint32_t* cigar = bam_get_cigar(b);
+    for (std::uint32_t i = 0; i < b->core.n_cigar; ++i) {
+        span.add(bam_cigar_opchr(cigar[i]), static_cast<int>(bam_cigar_oplen(cigar[i])));
+    }
+    return span;
+}
+
+// The same from CIGAR text (tag MC); nullopt if it is not a CIGAR that aligns at least one base.
+std::optional<CigarSpan> span_of(std::string_view cigar) {
+    CigarSpan span;
+    int length = 0;
+    bool digits = false;
+    for (const char c : cigar) {
+        if (c >= '0' && c <= '9') {
+            length = length * 10 + (c - '0');
+            digits = true;
+            if (length >= (1 << 28)) {  // BAM's limit for one operation
+                return std::nullopt;
+            }
+            continue;
+        }
+        if (!digits || !std::string_view("MIDNSHP=X").contains(c)) {
+            return std::nullopt;
+        }
+        span.add(c, length);
+        length = 0;
+        digits = false;
+    }
+    if (digits || span.reference == 0) {
+        return std::nullopt;
+    }
+    return span;
+}
+
 }  // namespace
+
+std::size_t FragmentKeyHash::operator()(const FragmentKey& k) const {
+    std::size_t h = 0;
+    for (const int v : {k.first.contig, k.first.position, static_cast<int>(k.first.reverse), k.second.contig,
+                        k.second.position, static_cast<int>(k.second.reverse), k.insert_size,
+                        static_cast<int>(k.source), static_cast<int>(k.supplementary)}) {
+        h = (h ^ std::hash<int>{}(v)) * 0x9e3779b97f4a7c15U;
+        h ^= h >> 32U;
+    }
+    return h;
+}
+
+FragmentKey fragment_key(const BamRecord& record) {
+    const bool reverse = record.read_negative_strand();
+    const int contig = record.reference_index();
+    FragmentKey key;
+    key.supplementary = record.supplementary();
+    key.first = {contig, span_of(record).five_prime(record.alignment_start(), reverse), reverse};
+    if (!record.read_paired() || record.mate_unmapped()) {
+        return key;
+    }
+    const bool mate_reverse = (record.flags() & BAM_FMREVERSE) != 0;
+    key.second = {record.mate_reference_index(), record.mate_alignment_start(), mate_reverse};
+    const auto mate_cigar = record.string_attribute("MC");
+    if (const auto mate = mate_cigar ? span_of(*mate_cigar) : std::nullopt) {
+        key.source = FragmentKey::Source::kBothEnds;
+        key.second.position = mate->five_prime(record.mate_alignment_start(), mate_reverse);
+    } else {
+        // The mate's clipping is unknown: use what both mates record alike.
+        key.source = FragmentKey::Source::kAlignmentStarts;
+        key.first.position = record.alignment_start();
+        key.insert_size = std::abs(record.inferred_insert_size());
+    }
+    if (key.second < key.first) {
+        std::swap(key.first, key.second);
+    }
+    return key;
+}
 
 std::expected<const BamFile*, BamError> BamCache::get(const std::string& path) {
     auto it = files_.find(path);
@@ -77,8 +176,7 @@ std::expected<void, BamError> RecordPreprocessor::next_reader() {
     }
     current_file_ = *file;
     current_reader_.emplace(std::move(*view));
-    duplicates_.clear();
-    first_matching_position_ = -1;
+    kept_fragments_.clear();
     return {};
 }
 
@@ -113,30 +211,12 @@ bool RecordPreprocessor::preprocess_record(const BamRecord& record) {
     }
     ++total_reads;
 
-    if (conf.remove_duplicated_reads) {
-        const std::string_view mate_reference_name = current_file_->mate_reference_name_or_equals(record);
-        if (record.alignment_start() != first_matching_position_) {
-            duplicates_.clear();
-        }
-        if (record.mate_alignment_start() < 10) {
-            // POS-RNEXT-PNEXT
-            std::string key = std::to_string(record.alignment_start()) + "-" + std::string(mate_reference_name) + "-" +
-                              std::to_string(record.mate_alignment_start());
-            if (duplicates_.contains(key)) {
-                ++duplicate_reads;
-                return false;
-            }
-            duplicates_.insert(std::move(key));
-            first_matching_position_ = record.alignment_start();
-        } else if (record.read_paired() && record.mate_unmapped()) {
-            // POS-CIGAR
-            std::string key = std::to_string(record.alignment_start()) + "-" + record.cigar_string();
-            if (duplicates_.contains(key)) {
-                ++duplicate_reads;
-                return false;
-            }
-            duplicates_.insert(std::move(key));
-            first_matching_position_ = record.alignment_start();
+    // Keep the first fragment with these ends. An unmapped read has no ends of its own.
+    if (conf.remove_duplicated_reads && !record.read_unmapped()) {
+        const auto [kept, is_new] = kept_fragments_.try_emplace(fragment_key(record), record.read_name());
+        if (!is_new && kept->second != record.read_name()) {
+            ++duplicate_reads;
+            return false;
         }
     }
     return true;

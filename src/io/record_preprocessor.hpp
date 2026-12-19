@@ -2,13 +2,16 @@
 
 // Counts totalReads and duplicateReads.
 
+#include <compare>
+#include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <expected>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
-#include <unordered_set>
+#include <unordered_map>
 #include <vector>
 
 #include "cli/config.hpp"
@@ -26,6 +29,35 @@ public:
 private:
     std::map<std::string, std::unique_ptr<BamFile>> files_;
 };
+
+// What identifies a sequenced fragment for -t: the position and strand of its two ends, in an order that is the same
+// for both mates. Reads without a mapped mate have one end and are compared only with each other.
+struct FragmentKey {
+    struct End {
+        int contig = -1;
+        int position = 0;
+        bool reverse = false;
+        auto operator<=>(const End&) const = default;
+    };
+    enum class Source : std::uint8_t {
+        kOneEnd,
+        kBothEnds,         // 5' ends including clipped bases; the mate's from tag MC
+        kAlignmentStarts,  // no MC tag: alignment starts and the insert size
+    };
+    End first;
+    End second;
+    int insert_size = 0;
+    Source source = Source::kOneEnd;
+    bool supplementary = false;  // split alignments are compared only with each other
+    bool operator==(const FragmentKey&) const = default;
+};
+
+struct FragmentKeyHash {
+    std::size_t operator()(const FragmentKey& k) const;
+};
+
+// `record` must be mapped.
+[[nodiscard]] FragmentKey fragment_key(const BamRecord& record);
 
 class RecordPreprocessor {
 public:
@@ -57,8 +89,8 @@ private:
     std::deque<std::string> bams_;
     const BamFile* current_file_ = nullptr;
     std::optional<SamView> current_reader_;
-    std::unordered_set<std::string> duplicates_;
-    int first_matching_position_ = -1;
+    // -t: the read name of the fragment that is kept for each key, so that both of its mates are kept.
+    std::unordered_map<FragmentKey, std::string, FragmentKeyHash> kept_fragments_;
 };
 
 }  // namespace senri::io

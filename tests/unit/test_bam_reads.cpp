@@ -38,7 +38,7 @@ public:
     // `records`: SAM lines sorted by position.
     [[nodiscard]] std::string write(const std::string& name, const std::vector<std::string>& records) const {
         const std::string path = (dir_ / name).string();
-        const std::string text = "@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:chr1\tLN:10000\n";
+        const std::string text = "@HD\tVN:1.6\tSO:coordinate\n@SQ\tSN:chr1\tLN:10000\n@SQ\tSN:chr2\tLN:10000\n";
         sam_hdr_t* header = sam_hdr_parse(text.size(), text.c_str());
         REQUIRE(header != nullptr);
         samFile* out = sam_open(path.c_str(), "wb");
@@ -162,6 +162,60 @@ TEST_CASE("-Z drops the same read pairs in every run and region") {
     CHECK(kept(0.7, 1, 1, 700) != first_mates);
     CHECK(kept(0, 0, 1, 700).size() == 1000);
     CHECK(kept(1, 0, 1, 700).empty());
+}
+
+TEST_CASE("-t keeps one read pair for each pair of fragment ends") {
+    const BamDir dir;
+    // A mapped read of 50 bases; `mate` is RNEXT, PNEXT and TLEN, `tag` is an optional tag.
+    const auto line = [](const std::string& name, int flag, int position, const std::string& cigar,
+                         const std::string& mate, const std::string& tag) {
+        return std::format("{}\t{}\tchr1\t{}\t60\t{}\t{}\t{}\t{}\tNM:i:0{}", name, flag, position, cigar, mate,
+                           std::string(50, 'A'), std::string(50, 'I'), tag.empty() ? "" : "\t" + tag);
+    };
+    Config conf;
+    conf.remove_duplicated_reads = true;
+    const Region region{"chr1", 1, 2000, ""};
+    using V = std::vector<std::string>;
+    const auto kept = [&](const V& records) { return names({dir.write("t.bam", records)}, region, conf); };
+
+    SUBCASE("same ends: the same pair is kept on both sides") {
+        // c is the same fragment read from the other strand; the mates of a, b and c come in another order.
+        CHECK(kept({line("a", 99, 100, "50M", "=\t300\t250", "MC:Z:50M"),
+                    line("b", 99, 100, "50M", "=\t300\t250", "MC:Z:50M"),
+                    line("c", 163, 100, "50M", "=\t300\t250", "MC:Z:50M"),
+                    line("c", 83, 300, "50M", "=\t100\t-250", "MC:Z:50M"),
+                    line("b", 147, 300, "50M", "=\t100\t-250", "MC:Z:50M"),
+                    line("a", 147, 300, "50M", "=\t100\t-250", "MC:Z:50M")}) == V{"a", "a"});
+    }
+    SUBCASE("another mate position, strand or contig is another fragment") {
+        CHECK(kept({line("a", 99, 100, "50M", "=\t300\t250", "MC:Z:50M"),
+                    line("b", 99, 100, "50M", "=\t301\t251", "MC:Z:50M"),
+                    line("c", 65, 100, "50M", "=\t300\t250", "MC:Z:50M"),
+                    line("d", 99, 100, "50M", "chr2\t300\t0", "MC:Z:50M")}) == V{"a", "b", "c", "d"});
+    }
+    SUBCASE("clipping does not change the ends of a fragment") {
+        // b: 5 bases clipped at both 5' ends. c: starts where a starts, but 5 clipped bases come before it.
+        CHECK(kept({line("a", 99, 100, "50M", "=\t300\t250", "MC:Z:50M"),
+                    line("c", 99, 100, "5S45M", "=\t300\t250", "MC:Z:50M"),
+                    line("b", 99, 105, "5S45M", "=\t300\t240", "MC:Z:45M5S"),
+                    line("a", 147, 300, "50M", "=\t100\t-250", "MC:Z:50M"),
+                    line("b", 147, 300, "45M5S", "=\t105\t-240", "MC:Z:5S45M"),
+                    line("c", 147, 300, "50M", "=\t100\t-250", "MC:Z:5S45M")}) == V{"a", "c", "a", "c"});
+    }
+    SUBCASE("without a usable MC tag: alignment starts and insert size") {
+        for (const std::string tag : {"", "MC:Z:*", "MC:Z:50", "MC:Z:M50", "MC:Z:99999999999M"}) {
+            CAPTURE(tag);
+            CHECK(kept({line("a", 99, 100, "50M", "=\t300\t250", tag), line("b", 99, 100, "50M", "=\t300\t250", tag),
+                        line("c", 99, 100, "50M", "=\t300\t245", tag), line("b", 147, 300, "50M", "=\t100\t-250", tag),
+                        line("a", 147, 300, "50M", "=\t100\t-250", tag),
+                        line("c", 147, 300, "45M5S", "=\t100\t-245", tag)}) == V{"a", "c", "a", "c"});
+        }
+    }
+    SUBCASE("reads without a mapped mate, and split alignments") {
+        CHECK(kept({line("pair", 99, 100, "50M", "=\t300\t250", "MC:Z:50M"), line("a", 73, 100, "50M", "=\t100\t0", ""),
+                    line("b", 73, 100, "50M", "=\t100\t0", ""), line("reverse", 89, 100, "50M", "=\t100\t0", ""),
+                    line("pair", 2147, 100, "50M", "=\t300\t250", "MC:Z:50M")}) == V{"pair", "a", "reverse", "pair"});
+    }
 }
 
 TEST_CASE("DUPRATE is the fraction of reads that -t removes") {
