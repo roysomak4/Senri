@@ -102,7 +102,7 @@ std::string simple_output_line(const core::Variant* v, const Region& region, con
                      right,
                      region_str,
                      var_type,
-                     df_or_zero(x.duprate, 1),
+                     df_or_zero(x.duprate, 3),
                      sv});
     } else {
         // create_simple_variant_38columns
@@ -152,7 +152,7 @@ std::string simple_output_line(const core::Variant* v, const Region& region, con
                      right,
                      region_str,
                      var_type,
-                     util::rounded_value_to_print(x.duprate, 2),
+                     util::rounded_value_to_print(x.duprate, 3),
                      sv});
     }
     if (conf.crispr_cutting_site != 0) {

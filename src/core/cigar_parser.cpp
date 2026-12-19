@@ -102,8 +102,8 @@ const util::Regex& comma() {
 
 }  // namespace
 
-CigarParser::CigarParser(const RegionScope& scope, bool svflag, int max_read_length)
-    : scope_(scope), conf_(scope.conf), ref_(scope.reference.reference_sequences), svflag_(svflag) {
+CigarParser::CigarParser(const RegionScope& scope, int max_read_length)
+    : scope_(scope), conf_(scope.conf), ref_(scope.reference.reference_sequences) {
     data_.max_read_length = max_read_length;
 }
 
@@ -365,9 +365,6 @@ void CigarParser::add_sv(Sclip& sdref, int start_s, int end_e, int mate_start_ms
 }
 
 CigarParserResult CigarParser::process(io::RecordPreprocessor& processor) {
-    const int total_reads = 0;
-    const int duplicate_reads = 0;
-
     const std::string chr = chr_name(conf_, scope_.region);
     io::BamRecord record;
     while (true) {
@@ -396,12 +393,9 @@ CigarParserResult CigarParser::process(io::RecordPreprocessor& processor) {
         return result;
     }
 
-    if (svflag_) {
-        // Integer division, as upstream: the ratio is 0 or at least 1, so "> 0.5" means ">= 1".
-        data_.duprate = (discordant_count_ + 1) / (total_reads - duplicate_reads + 1) >= 1 ? 0.0 : 1.0;
-    } else {
-        data_.duprate = 0.0;  // removeDuplicatedReads && totalReads != 0 is never true (see above)
-    }
+    // The fraction of reads that -t removed as duplicates.
+    data_.duprate =
+        processor.total_reads == 0 ? 0.0 : static_cast<double>(processor.duplicate_reads) / processor.total_reads;
     result.data = std::move(data_);
     return result;
 }
@@ -495,11 +489,6 @@ void CigarParser::parse_cigar(const std::string& chr_name, const io::BamRecord& 
 
     start_ = position;
     offset_ = 0;
-
-    // determine discordant reads
-    if (file.mate_reference_name_or_equals(record) != "=") {
-        ++discordant_count_;
-    }
 
     // Ignore reads that are softclipped at both ends and both greater than 10 bp
     if (both_ends_soft_clipped(cigar_)) {

@@ -18,13 +18,12 @@ struct CigarParserResult {
 
 class CigarParser {
 public:
-    // svflag: the partial pipeline variant (duprate computed differently).
-    CigarParser(const RegionScope& scope, bool svflag, int max_read_length);
+    CigarParser(const RegionScope& scope, int max_read_length);
 
     // CigarParser.process: consumes all reads of the preprocessor.
     [[nodiscard]] CigarParserResult process(io::RecordPreprocessor& processor);
 
-    // AbstractMode.partialPipeline: CigarParser(true).process on a scope
+    // AbstractMode.partialPipeline: CigarParser.process on a scope
     // whose InitialData is `shared`'s nonInsertionVariants, insertionVariants, refCoverage,
     // softClips3End and softClips5End. The reads are added to those maps (objects already in
     // them keep their addresses); everything else the parser builds is discarded.
@@ -102,11 +101,9 @@ private:
     const Config& conf_;
     const RefMap& ref_;
     VariationData data_;
-    bool svflag_;
 
     Cigar cigar_;
     int start_ = 0;
-    int discordant_count_ = 0;
     int offset_ = 0;
     int cigar_element_length_ = 0;
     int read_position_including_soft_clipped_ = 0;

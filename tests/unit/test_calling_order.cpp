@@ -130,3 +130,20 @@ TEST_CASE("sv_process: the best supported soft clip gives a deletion's breakpoin
     CHECK(deletions({401, 2, 690}, {410, 8, 695}) == std::pair{false, true});  // more reads
     CHECK(deletions({416, 4, 690}, {401, 4, 695}) == std::pair{false, true});  // then closer to the cluster
 }
+
+TEST_CASE("realign_indels: bases past the end of the loaded reference are not mismatches") {
+    Fixture f;
+    for (int i = 1991; i <= kContigLength; ++i) {
+        f.ref.reference_sequences[i] = 'A';
+    }
+    f.ref.reference_sequences[1990] = 'C';
+    // Three more A: compared with the reference, the reads run past its end.
+    fill(core::get_variation(f.data.insertion_variants, 1990, "+AAA"), 10, 5);
+    fill(core::get_variation(f.data.non_insertion_variants, kContigLength + 1, "A"), 4, 2, 3);
+    f.data.position_to_insertion_count.get_or_create(1990).put("+AAA", 10);
+    core::realign_indels(f.data, f.scope);
+    const core::VariationMap* past_end = f.data.non_insertion_variants.get(kContigLength + 1);
+    REQUIRE(past_end != nullptr);
+    CHECK(past_end->get("A") != nullptr);
+    CHECK(f.data.insertion_variants.get(1990)->get("+AAA")->vars_count == 10);
+}

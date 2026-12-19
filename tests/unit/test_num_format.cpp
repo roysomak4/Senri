@@ -137,10 +137,15 @@ TEST_CASE("commons-cli createNumber") {
     CHECK(create_number("25").value().is_long());
     CHECK(create_number("25").value().double_value() == 25.0);
     CHECK_FALSE(create_number("25.5").value().is_long());
-    CHECK(create_number("2.9").value().int_value() == 2);
-    CHECK(create_number("-2.9").value().int_value() == -2);
-    CHECK(create_number("4294967298").value().int_value() == 2);  // Long.intValue wraps
-    CHECK(create_number("07").value().int_value() == 7);          // Long.valueOf is decimal
+    CHECK(create_number("2.9").value().int_value().value() == 2);
+    CHECK(create_number("-2.9").value().int_value().value() == -2);
+    CHECK(create_number("2147483647").value().int_value().value() == 2147483647);
+    CHECK(create_number("-2147483648").value().int_value().value() == -2147483647 - 1);
+    for (const char* too_big : {"2147483648", "-2147483649", "4294967298", "9223372036854775807", "1.0e300"}) {
+        CAPTURE(too_big);
+        CHECK_FALSE(create_number(too_big).value().int_value());
+    }
+    CHECK(create_number("07").value().int_value().value() == 7);  // Long.valueOf is decimal
     CHECK_FALSE(create_number("1e-3"));                           // no '.', so Long.valueOf
     CHECK_FALSE(create_number("0x10"));
     CHECK_FALSE(create_number(" 5"));

@@ -7,7 +7,6 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <random>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -60,7 +59,6 @@ private:
     std::optional<SamView> current_reader_;
     std::unordered_set<std::string> duplicates_;
     int first_matching_position_ = -1;
-    std::mt19937_64 rnd_;
 };
 
 }  // namespace senri::io

@@ -49,6 +49,9 @@ std::expected<void, ReferenceError> get_reference(const ReferenceProvider& provi
     const int len = it != chr_lengths.end() ? it->second : 0;
     const int sequence_end = region.end + ext + extension > len ? len : region.end + ext + extension;
 
+    if (is_loaded(region.chr, sequence_start, sequence_end, ref)) {
+        return {};
+    }
     auto sub = provider.sub_seq(region.chr, sequence_start, sequence_end);
     if (!sub) {
         return std::unexpected(sub.error());
@@ -58,9 +61,6 @@ std::expected<void, ReferenceError> get_reference(const ReferenceProvider& provi
     std::transform(exon.begin(), exon.end(), exon.begin(),
                    [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
 
-    if (is_loaded(region.chr, sequence_start, sequence_end, ref)) {
-        return {};
-    }
     ref.loaded_regions.push_back(Reference::LoadedRegion{region.chr, sequence_start, sequence_end});
 
     const int exon_len = static_cast<int>(exon.size());

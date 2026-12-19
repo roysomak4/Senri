@@ -222,7 +222,7 @@ void process_simple_region(const modes::PipelineEnv& env, const Region& region, 
         if (!pre) {
             throw core::FatalError(pre.error().message);
         }
-        core::CigarParser parser(scope, false, 0);
+        core::CigarParser parser(scope, 0);
         out += parser.process(*pre).splicing_output;
         return;
     }

@@ -24,7 +24,7 @@ PipelineResult run_pipeline(const PipelineEnv& env, const Region& region, const 
     if (!pre) {
         throw core::FatalError(pre.error().message);
     }
-    core::CigarParser parser(scope, false, max_read_length);
+    core::CigarParser parser(scope, max_read_length);
     core::CigarParserResult parsed = parser.process(*pre);
     core::realigner_process(parsed.data, scope);
     core::sv_process(parsed.data, scope);

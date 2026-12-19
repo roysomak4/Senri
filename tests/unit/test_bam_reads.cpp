@@ -15,6 +15,7 @@
 #include "core/realigner.hpp"
 #include "core/scope.hpp"
 #include "io/record_preprocessor.hpp"
+#include "io/reference.hpp"
 
 namespace {
 
@@ -68,8 +69,7 @@ std::string sam_line(const std::string& name, int position, const std::string& c
                        std::string(n, 'I'));
 }
 
-std::vector<std::string> names(const std::vector<std::string>& bams, const Region& region) {
-    const Config conf;
+std::vector<std::string> names(const std::vector<std::string>& bams, const Region& region, const Config& conf = {}) {
     io::BamCache cache;
     auto records = io::RecordPreprocessor::create(bams, region, conf, cache);
     REQUIRE(records.has_value());
@@ -118,7 +118,7 @@ TEST_CASE("CigarParser keeps reads whose CIGAR ends in a second, close indel") {
         std::unordered_set<std::string> splice;
         core::ExceptionCounter exceptions;
         const core::RegionScope scope{conf, run, region, ref, splice, exceptions, nullptr, nullptr, ""};
-        core::CigarParser parser(scope, false, 150);
+        core::CigarParser parser(scope, 150);
         const auto result = parser.process(*records);
         CHECK(exceptions.count == 0);
         CHECK(result.data.ref_coverage.contains(100));
@@ -137,4 +137,75 @@ TEST_CASE("partial_pipeline stops on an unreadable BAM and skips an empty range"
     core::VariationData data;
     CHECK_THROWS_AS(core::partial_pipeline(data, scope, {"chr1", 100, 200, ""}, 150), core::FatalError);
     CHECK_NOTHROW(core::partial_pipeline(data, scope, {"chr1", 200, 100, ""}, 150));
+}
+
+TEST_CASE("-Z drops the same read pairs in every run and region") {
+    const BamDir dir;
+    std::vector<std::string> sam;
+    for (int mate = 0; mate < 2; ++mate) {
+        for (int i = 0; i < 1000; ++i) {
+            sam.push_back(sam_line(std::format("r{}", i), 100 + mate * 1000 + i / 2, "50M", 50));
+        }
+    }
+    const auto bam = dir.write("z.bam", sam);
+    const auto kept = [&](double fraction, std::uint64_t seed, int start, int end) {
+        Config conf;
+        conf.downsampling = fraction;
+        conf.seed = seed;
+        return names({bam}, {"chr1", start, end, ""}, conf);
+    };
+    const auto first_mates = kept(0.7, 0, 1, 700);
+    CHECK(first_mates.size() > 240);  // 300 expected, standard deviation 14.5
+    CHECK(first_mates.size() < 360);
+    CHECK(kept(0.7, 0, 1, 700) == first_mates);
+    CHECK(kept(0.7, 0, 1000, 2000) == first_mates);  // the second mates
+    CHECK(kept(0.7, 1, 1, 700) != first_mates);
+    CHECK(kept(0, 0, 1, 700).size() == 1000);
+    CHECK(kept(1, 0, 1, 700).empty());
+}
+
+TEST_CASE("DUPRATE is the fraction of reads that -t removes") {
+    const BamDir dir;
+    const auto bam = dir.write("d.bam", {sam_line("a", 100, "50M", 50), sam_line("b", 100, "50M", 50),
+                                         sam_line("c", 110, "50M", 50), sam_line("d", 120, "50M", 50)});
+    const Region region{"chr1", 1, 1000, ""};
+    const core::RunContext run;
+    io::Reference ref;
+    for (int i = 1; i <= 1000; ++i) {
+        ref.reference_sequences[i] = 'A';
+    }
+    for (const bool remove : {false, true}) {
+        Config conf;
+        conf.remove_duplicated_reads = remove;
+        io::BamCache cache;
+        auto records = io::RecordPreprocessor::create({bam}, region, conf, cache);
+        REQUIRE(records.has_value());
+        std::unordered_set<std::string> splice;
+        core::ExceptionCounter exceptions;
+        const core::RegionScope scope{conf, run, region, ref, splice, exceptions, nullptr, nullptr, ""};
+        core::CigarParser parser(scope, 50);
+        CHECK(parser.process(*records).data.duprate == (remove ? 0.25 : 0.0));
+    }
+}
+
+TEST_CASE("get_reference does not read a range that is already loaded") {
+    struct CountingProvider : io::ReferenceProvider {
+        mutable int calls = 0;
+        std::expected<std::string, io::ReferenceError> sub_seq(std::string_view, int start, int end) const override {
+            ++calls;
+            return std::string(static_cast<std::size_t>(end - start + 1), 'a');
+        }
+    };
+    const CountingProvider provider;
+    const Config conf;
+    const ChrLengths lengths = {{"chr1", 10000}};
+    io::Reference ref;
+    REQUIRE(io::get_reference(provider, {"chr1", 1000, 2000, ""}, 100, ref, conf, lengths));
+    CHECK(provider.calls == 1);
+    REQUIRE(io::get_reference(provider, {"chr1", 1200, 1500, ""}, 100, ref, conf, lengths));
+    CHECK(provider.calls == 1);
+    CHECK(ref.loaded_regions.size() == 1);
+    REQUIRE(io::get_reference(provider, {"chr1", 1200, 2500, ""}, 100, ref, conf, lengths));
+    CHECK(provider.calls == 2);
+    CHECK(ref.reference_sequences.at(2400) == 'A');
 }

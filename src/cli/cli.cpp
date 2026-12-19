@@ -139,7 +139,7 @@ constexpr OptionSpec kOptions[] = {
      "positive.  Default: 5"},
     {"Z", "downsample", ArgKind::required, ValueType::number, "double",
      "For downsampling fraction.  e.g. 0.7 means roughly 70% downsampling.  Default: No downsampling.  Use with "
-     "caution.  The downsampling will be random and non-reproducible."},
+     "caution.  Whole read pairs are dropped, and the same ones in every run (see --seed)."},
     {"o", "", ArgKind::required, ValueType::number, "Qratio",
      "The Qratio of (good_quality_reads)/(bad_quality_reads+0.5).  The quality is defined by -q option.  Default: "
      "1.5"},
@@ -367,6 +367,7 @@ std::expected<ParsedCommandLine, ParseError> parse_command_line(std::span<const 
     bool want_help = false;
     bool after_double_dash = false;
     bool output_tsv = false;
+    std::uint64_t seed = 0;
     annotate::Var2VcfOptions vcf;
     for (std::size_t ai = 0; ai < all_args.size(); ++ai) {
         std::string_view a = all_args[ai];
@@ -387,6 +388,22 @@ std::expected<ParsedCommandLine, ParseError> parse_command_line(std::span<const 
                         ParseError{"Invalid number for option " + std::string(a) + ": " + std::string(value)});
                 }
                 **t = annotate::Threshold{*v, std::string(value), true};
+                continue;
+            }
+            if (a == "--seed" || a.starts_with("--seed=")) {
+                std::string_view value;
+                if (a != "--seed") {
+                    value = a.substr(std::string_view("--seed=").size());
+                } else if (ai + 1 < all_args.size()) {
+                    value = all_args[++ai];
+                } else {
+                    return std::unexpected(ParseError{"Missing argument for option: --seed"});
+                }
+                auto v = util::parse_long(value);
+                if (!v || *v < 0) {
+                    return std::unexpected(ParseError{"Invalid number for option --seed: " + std::string(value)});
+                }
+                seed = static_cast<std::uint64_t>(*v);
                 continue;
             }
             if (a == "--") {
@@ -459,14 +476,23 @@ std::expected<ParsedCommandLine, ParseError> parse_command_line(std::span<const 
         if (!v) {
             return std::unexpected(v.error());
         }
-        return *v ? (*v)->int_value() : def;
-    };
-    auto column_value = [&](std::string_view name, int def) -> std::expected<int, ParseError> {
-        auto v = num(name);
-        if (!v) {
-            return std::unexpected(v.error());
+        if (!*v) {
+            return def;
         }
-        return *v ? (*v)->int_value() - 1 : def;
+        auto i = (*v)->int_value();
+        if (!i) {
+            return std::unexpected(ParseError{"Invalid number for option -" + std::string(name) + ": " +
+                                              std::string(cmd.value(name).value_or("")) + " (" + i.error() + ")"});
+        }
+        return *i;
+    };
+    // Columns are 1-based on the command line. 0 and below all mean "not set".
+    auto column_value = [&](std::string_view name, int def) -> std::expected<int, ParseError> {
+        auto v = int_value(name, def + 1);
+        if (!v) {
+            return v;
+        }
+        return std::max(*v, 0) - 1;
     };
     auto double_value = [&](std::string_view name, double def) -> std::expected<double, ParseError> {
         auto v = num(name);
@@ -566,11 +592,9 @@ std::expected<ParsedCommandLine, ParseError> parse_command_line(std::span<const 
     VD_TRY(c.minr, int_value("r", 2));
     VD_TRY(c.min_bias_reads, int_value("B", 2));
     if (cmd.has("Q")) {
-        std::optional<util::ParsedNumber> q;
-        VD_TRY(q, num("Q"));
-        if (q) {
-            c.mapping_quality = q->int_value();
-        }
+        int q = 0;
+        VD_TRY(q, int_value("Q", 0));
+        c.mapping_quality = q;
     }
     VD_TRY(c.goodq, double_value("q", 22.5));
     VD_TRY(c.mismatch, int_value("m", 8));
@@ -594,11 +618,7 @@ std::expected<ParsedCommandLine, ParseError> parse_command_line(std::span<const 
     c.output_splicing = cmd.has("i");
 
     if (cmd.has("M")) {
-        std::optional<util::ParsedNumber> m;
-        VD_TRY(m, num("M"));
-        if (m) {
-            c.minmatch = m->int_value();
-        }
+        VD_TRY(c.minmatch, int_value("M", 0));
     }
     if (cmd.has("VS")) {
         std::string vs = cmd.value("VS").value_or("");
@@ -630,9 +650,7 @@ std::expected<ParsedCommandLine, ParseError> parse_command_line(std::span<const 
     {
         int threads = 0;
         if (cmd.has("th")) {
-            std::optional<util::ParsedNumber> th;
-            VD_TRY(th, num("th"));
-            threads = th ? th->int_value() : available_processors;
+            VD_TRY(threads, int_value("th", available_processors));
         }
         c.threads = std::max(threads, 1);
     }
@@ -655,6 +673,7 @@ std::expected<ParsedCommandLine, ParseError> parse_command_line(std::span<const 
 #undef VD_TRY
 
     out.config.output_tsv = output_tsv;
+    out.config.seed = seed;
     out.config.vcf = vcf;
     return out;
 }
@@ -680,7 +699,9 @@ std::string usage() {
         }
         s += '\n';
     }
-    s += "\nOutput:\n"
+    s += "\nReads:\n"
+         " --seed <int>               Chooses which read pairs -Z drops (0 or more). Default: 0\n"
+         "\nOutput:\n"
          " --tsv                      Write the tab-separated variant table instead of VCF\n"
          " --vcf-top-allele-only      VCF: only the highest-AF allele per position (var2vcf_valid.pl without -A)\n"
          "\nVCF FILTER tags (var2vcf_valid.pl checks; they annotate, never remove records):\n"

@@ -199,7 +199,7 @@ std::string somatic_line(const Variant* begin, const Variant* end, const Variant
     if (!conf.fisher) {
         line =
             join({head, t.columns55(), n.columns55(), i2s(shift3), df_or_zero(msi, 3), i2s(msint), left, right,
-                  region_str, var_label, var_type, df_or_zero(t.duprate, 1), var1sv, df_or_zero(n.duprate, 1), var2sv});
+                  region_str, var_label, var_type, df_or_zero(t.duprate, 3), var1sv, df_or_zero(n.duprate, 3), var2sv});
     } else {
         // calculateFisherSomatic
         const auto strand = [](const Variant* v) {
@@ -217,8 +217,8 @@ std::string somatic_line(const Variant* begin, const Variant* end, const Variant
         const double pvalue = pvalue_less < pvalue_greater ? pvalue_less : pvalue_greater;
         const std::string msi_f = msi == 0 ? "0" : util::decimal_format(msi, 3);
         line = join({head, t.columns61(f1.p_value(), f1.odd_ratio()), n.columns61(f2.p_value(), f2.odd_ratio()),
-                     i2s(shift3), msi_f, i2s(msint), left, right, region_str, var_label, var_type, rv(t.duprate, 1),
-                     var1sv, rv(n.duprate, 1), var2sv, rv(pvalue, 5), f.odd_ratio()});
+                     i2s(shift3), msi_f, i2s(msint), left, right, region_str, var_label, var_type, rv(t.duprate, 3),
+                     var1sv, rv(n.duprate, 3), var2sv, rv(pvalue, 5), f.odd_ratio()});
     }
     if (conf.debug) {
         line += "\t" + debug;

@@ -4,6 +4,7 @@
 // defaults are upstream's. Nullable upstream fields (Boolean, Integer, Double) are std::optional. Filled by
 // cli::parse_command_line (port of CmdParser.parseCmd).
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -25,7 +26,7 @@ struct BedRowFormat {
 
 // RegionBuilder.DEFAULT_BED_ROW_FORMAT (refGene.txt layout)
 inline constexpr BedRowFormat kDefaultBedRowFormat{2, 6, 7, 9, 10, 12};
-inline constexpr BedRowFormat kCustomBedRowFormat{0, 1, 2, 3, 1, 2};
+inline constexpr BedRowFormat kCustomBedRowFormat{0, 1, 2, 1, 2, 3};
 inline constexpr BedRowFormat kAmpBedRowFormat{0, 1, 2, 6, 7, 3};
 
 struct BamNames {
@@ -123,6 +124,7 @@ struct Config {
     double non_monomer_msi_frequency = 0.1;                                      // -nmfreq
 
     // Added options (long options only; not part of the upstream Configuration).
+    std::uint64_t seed = 0;        // --seed: which reads -Z drops
     bool output_tsv = false;       // --tsv: the TSV table instead of VCF
     annotate::Var2VcfOptions vcf;  // --filter-*, --vcf-top-allele-only
 

@@ -137,10 +137,11 @@ std::string RegionBuilder::correct_chromosome(const std::string& chr) const {
 std::expected<Segments, std::string> RegionBuilder::build_regions(const std::vector<std::string>& seg_raws,
                                                                   std::optional<bool> zero_based) const {
     const Config& config = *config_;
-    bool is_zero_based = config.is_zero_based_defined() ? *config.zero_based : false;
-    BedRowFormat format = config.bed_row_format;
     Segments segs;
     for (const std::string& seg : seg_raws) {
+        // Decided for each line: a 4-column line does not change how the others are read.
+        bool is_zero_based = config.is_zero_based_defined() ? *config.zero_based : false;
+        BedRowFormat format = config.bed_row_format;
         auto cols = util::regex_split(seg, delimiter_);
         if (!config.is_column_for_chromosome_set() && cols.size() == 4) {
             auto a1 = to_int(cols[1]);

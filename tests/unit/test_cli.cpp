@@ -144,3 +144,28 @@ TEST_CASE("paired VCF options: Perl defaults unless given") {
     CHECK(o2.max_pvalue.value == 0.01);
     CHECK(o2.somatic_only);
 }
+
+TEST_CASE("integer options reject numbers that do not fit") {
+    for (const char* option : {"-r", "-B", "-x", "-m", "-I", "-Q", "-M", "-th", "-Y", "-c", "-S"}) {
+        CAPTURE(option);
+        const auto r = parse({"-b", "x.bam", "a.bed", "-G", "r.fa", option, "4294967298"});
+        REQUIRE_FALSE(r);
+        CHECK(r.error().message ==
+              "Invalid number for option " + std::string(option) + ": 4294967298 (out of range for an integer)");
+    }
+    const auto ok = parse({"-b", "x.bam", "a.bed", "-G", "r.fa", "-r", "3", "-Q", "10", "-M", "20", "-c", "1"});
+    REQUIRE(ok);
+    CHECK(ok->config.minr == 3);
+    CHECK(ok->config.mapping_quality == 10);
+    CHECK(ok->config.minmatch == 20);
+    CHECK(ok->config.column_for_chromosome == 0);
+    CHECK_FALSE(parse({"-b", "x.bam", "a.bed", "-G", "r.fa"})->config.mapping_quality.has_value());
+}
+
+TEST_CASE("--seed") {
+    CHECK(parse({"-b", "x.bam", "a.bed", "-G", "r.fa"})->config.seed == 0);
+    CHECK(parse({"-b", "x.bam", "--seed", "7", "a.bed", "-G", "r.fa"})->config.seed == 7);
+    CHECK(parse({"-b", "x.bam", "--seed=8", "a.bed", "-G", "r.fa"})->config.seed == 8);
+    CHECK(parse({"-b", "x.bam", "a.bed", "--seed", "-1"}).error().message == "Invalid number for option --seed: -1");
+    CHECK(parse({"-b", "x.bam", "a.bed", "--seed"}).error().message == "Missing argument for option: --seed");
+}

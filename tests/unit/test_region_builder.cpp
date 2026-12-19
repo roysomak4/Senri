@@ -46,7 +46,11 @@ TEST_CASE("RegionBuilderTest.testNonAmpToRegions") {
         "Y\t59023460\t59028460\t59028460", "Y\t59028310\t59033310\t59033310", "Y\t59033160\t59038160\t59038160",
         "Y\t59038010\t59043010\t59043010", "Y\t59042860\t59047860\t59047860",
     };
-    const Segments result_2 = {{}, {}, {}, {}, {}};
+    const Segments result_2 = {
+        {Region{"Y", 59023461, 59028460, "59028460"}}, {Region{"Y", 59028311, 59033310, "59033310"}},
+        {Region{"Y", 59033161, 59038160, "59038160"}}, {Region{"Y", 59038011, 59043010, "59043010"}},
+        {Region{"Y", 59042861, 59047860, "59047860"}},
+    };
     const Config conf = test_config(BedRowFormat{0, 1, 2, 1, 2, 3}, -1);
     CHECK(spy(conf).build_regions(raws_2, true).value() == result_2);
 }
@@ -122,16 +126,22 @@ TEST_CASE("-x extension, start == end, single-position -R, commas in -R") {
     CHECK(b2.build_region_from_configuration().value() == Segments{{Region{"chr1", 990, 1010, "chr1"}}});
 }
 
-TEST_CASE("4-column BED without -c switches to the custom format for that line and every later one") {
+TEST_CASE("4-column BED without -c: chromosome, start, end, name, zero-based") {
     Config c;  // default refGene format, no -c
     const ChrLengths chrs = {{"chr1", 1000}};
+    const std::string bed4 = "chr1\t100\t200\tGENE";
+    const std::string ref_gene = "0\tNM_1\tchr1\t+\tx\tx\t300\t400\tx\t300\t400\tx\tG2";
+    const std::vector<Region> from_bed4 = {{"chr1", 101, 200, "GENE"}};
+    const std::vector<Region> from_ref_gene = {{"chr1", 300, 400, "G2"}};
     auto b = RegionBuilder::create(chrs, c).value();
-    // Custom format reads thick start from column 4 and thick end from column 2 (as upstream wrote it):
-    // here col4 = 150 > col2 = 100 -> cdsEnd(200) > thickEnd(100) -> break -> empty list.
-    auto segs = b.build_regions({"chr1\t100\t200\t150"}, std::nullopt).value();
-    CHECK(segs == Segments{{}});
-    // A 4-column line whose column 4 is not a number fails like upstream (NumberFormatException).
-    CHECK_FALSE(b.build_regions({"chr1\t100\t200\tGENE"}, std::nullopt));
+    CHECK(b.build_regions({bed4}, std::nullopt).value() == Segments{from_bed4});
+    // Each line is read in its own format, whatever came before it.
+    CHECK(b.build_regions({bed4, ref_gene, bed4}, std::nullopt).value() ==
+          Segments{from_bed4, from_ref_gene, from_bed4});
+
+    c.zero_based = false;  // -z 0
+    auto one_based = RegionBuilder::create(chrs, c).value();
+    CHECK(one_based.build_regions({bed4}, false).value() == Segments{{Region{"chr1", 100, 200, "GENE"}}});
 }
 
 TEST_CASE("readBedFile: comments, amplicon detection, zero-based default") {

@@ -1654,7 +1654,9 @@ MismatchResult Realigner::find_mm3(int p, const std::string& sanpseq) {
     }
     r.scp.push_back(p + n);
     const int Tbp = p + n;
-    while (mcnt <= longmm && n < len && !equals_char(ref_get(ref, p + n), seq[static_cast<std::size_t>(n)])) {
+    // Outside the loaded reference there is nothing to compare with.
+    while (mcnt <= longmm && n < len && ref.contains(p + n) &&
+           !equals_char(ref_get(ref, p + n), seq[static_cast<std::size_t>(n)])) {
         str += seq[static_cast<std::size_t>(n)];
         r.mismatches.push_back({str, Tbp, 3});
         n++;
@@ -2050,7 +2052,7 @@ void partial_pipeline(VariationData& data, RegionScope& scope, const Region& reg
         if (!pre) {
             throw FatalError(pre.error().message);
         }
-        CigarParser parser(sub, true, max_read_length);
+        CigarParser parser(sub, max_read_length);
         parser.process_into(*pre, data);
     } catch (const util::RecoverableError& e) {
         // A BAM that cannot be read (FatalError) stops the run, as it does in the main pass:

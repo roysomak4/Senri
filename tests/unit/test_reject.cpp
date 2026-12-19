@@ -2,6 +2,7 @@
 // other record as it is without them.
 
 #include <doctest.h>
+#include <format>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -160,6 +161,43 @@ std::vector<std::string> records(const std::string& vcf, bool drop_rejected) {
 }
 
 }  // namespace
+
+TEST_CASE("Var2Vcf: the cluster tag goes to both SNVs and replaces no other tag") {
+    // position, type, AF, FILTER expected with --filter-cluster-bp 10
+    struct Row {
+        int position;
+        std::string ref, alt, type, af, filter;
+    };
+    const std::vector<Row> rows = {
+        {500, "A", "AT", "Insertion", "0.01", "f0.02"},   // no SNV before it
+        {505, "C", "A", "SNV", "0.2", "PASS"},            // the only SNV nearby
+        {1000, "C", "A", "SNV", "0.2", "Cluster10bp"},    //
+        {1003, "A", "AT", "Insertion", "0.01", "f0.02"},  // between two clustered SNVs
+        {1004, "G", "T", "SNV", "0.01", "f0.02"},         // an SNV with another tag does not count
+        {1008, "A", "G", "SNV", "0.2", "Cluster10bp"},    //
+        {1015, "A", "G", "SNV", "0.2", "Cluster10bp"},    // close to the one before, not to the first
+        {1025, "A", "G", "SNV", "0.2", "PASS"},           // exactly 10 away
+    };
+    annotate::Var2VcfOptions opt;
+    opt.cluster_bp = {10, "10"};
+    annotate::Var2Vcf vcf(opt);
+    for (const Row& r : rows) {
+        vcf.add_row(
+            std::format("s\tg\tchr1\t{0}\t{0}\t{1}\t{2}\t100\t20\t40\t40\t10\t10\t{1}/{2}\t{3}\t2;2\t30\t1\t35\t1\t"
+                        "60\t20\t{3}\t0\t0\t1\t1\t1\t20\t100\tAC\tGT\tchr1:1-2000\t{4}\t0\t0",
+                        r.position, r.ref, r.alt, r.af, r.type));
+    }
+    const std::string text = vcf.records("s");
+    std::istringstream lines(text);
+    std::string line;
+    for (const Row& r : rows) {
+        CAPTURE(r.position);
+        REQUIRE(std::getline(lines, line));
+        CAPTURE(line);
+        CHECK(line.contains(std::format("\t{}\t.\t", r.position)));
+        CHECK(line.contains("\t" + r.filter + "\tSAMPLE="));
+    }
+}
 
 TEST_CASE("Var2Vcf: rejected records leave the other records unchanged") {
     // Calls (the run without -p) and the rejected rows for a telomeric region with many

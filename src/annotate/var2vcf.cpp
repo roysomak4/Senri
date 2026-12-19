@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <optional>
 
 #include "annotate/perl_fields.hpp"
 #include "stats/fisher.hpp"
@@ -240,21 +241,16 @@ std::string Var2Vcf::records(const std::string& sample_name) const {
     std::string out;
     for (const std::string& chr : chromosome_order()) {
         const Chromosome& chromosome = chrs_.at(chr);
-        double pvs = 0;  // previous PASS SNV start
-        // The previous record is printed only when the next one is processed, so that a following
-        // SNV can mark it as clustered (var2vcf_valid.pl:181-194).
-        std::string pinfo1;
-        std::string pfilter;
-        std::string pinfo2;
-        // -p: rejected records that follow the pending record; written right after it.
-        std::string prejected;
-        const auto flush = [&] {
-            if (!pinfo1.empty()) {
-                out += pinfo1 + "\t" + pfilter + "\t" + pinfo2 + "\n";
-            }
-            out += prejected;
-            prejected.clear();
+        // Written at the end of the chromosome, so that a later SNV can mark an earlier one as clustered.
+        struct Record {
+            std::string info1;
+            std::string filter;
+            std::string info2;
         };
+        std::vector<Record> records;
+        // The last SNV without any other tag: its position and its index in `records`.
+        double pvs = 0;
+        std::optional<std::size_t> previous_snv;
         for (const auto& [start_key, rows_at_start] : chromosome.by_start) {
             // sort { $b->[14] <=> $a->[14] }: AF, descending; Perl's merge sort is stable.
             std::vector<const Row*> tmp;
@@ -371,8 +367,14 @@ std::string Var2Vcf::records(const std::string& sample_name) const {
                         filters.push_back("LongMSI");
                     }
                 }
-                if (!rejected && type == "SNV" && filters.empty() && start - pvs < o.cluster_bp.value) {
-                    pfilter = tag_cluster;
+                const bool good_snv = !rejected && type == "SNV" && filters.empty();
+                if (good_snv && previous_snv && start - pvs < o.cluster_bp.value) {
+                    std::string& earlier = records[*previous_snv].filter;
+                    if (earlier == "PASS") {
+                        earlier = tag_cluster;
+                    } else if (!earlier.contains(tag_cluster)) {
+                        earlier += ";" + tag_cluster;
+                    }
                     filters.push_back(tag_cluster);
                 }
                 if (isamp && (num(f, kGamp) < num(f, kTamp) - num(f, kNcamp) || perl_true(str(f, kAmpflag)))) {
@@ -395,9 +397,6 @@ std::string Var2Vcf::records(const std::string& sample_name) const {
                 const double vd = num(f, kVd);
                 const std::string qual_out =
                     vd_text <= std::string("1") ? "0" : integer_text(std::trunc(std::log(vd) / std::log(2.0) * qual));
-                if (!rejected) {
-                    flush();
-                }
 
                 std::string svinfo;
                 if (!isamp) {
@@ -414,9 +413,6 @@ std::string Var2Vcf::records(const std::string& sample_name) const {
                     if (alt.contains('<')) {
                         auto sr = util::parse_double(splitreads);
                         if (!((sr ? *sr : 0) >= o.min_split_reads.value)) {
-                            if (!rejected) {
-                                pinfo1.clear();
-                            }
                             continue;
                         }
                         double svlen = end - start;
@@ -472,24 +468,16 @@ std::string Var2Vcf::records(const std::string& sample_name) const {
                     ";RSEQ=" + str(f, kRseq) + ampinfo + dupinfo + crispr + svinfo + "\tGT:DP:VD:AD:AF:RD:ALD\t" + gt +
                     ":" + str(f, kDp) + ":" + vd_text + ":" + ad + ":" + str(f, kAf) + ":" + str(f, kRfwd) + "," +
                     str(f, kRrev) + ":" + str(f, kVfwd) + "," + str(f, kVrev);
-                if (rejected) {
-                    std::string line = info1 + "\t" + filter + "\t" + info2 + "\n";
-                    if (pinfo1.empty()) {
-                        out += line;
-                    } else {
-                        prejected += line;
-                    }
-                    continue;
-                }
-                pinfo1 = std::move(info1);
-                pfilter = filter;
-                pinfo2 = std::move(info2);
-                if (type == "SNV" && filter == "PASS") {
+                if (good_snv) {
                     pvs = start;
+                    previous_snv = records.size();
                 }
+                records.push_back({std::move(info1), std::move(filter), std::move(info2)});
             }
         }
-        flush();
+        for (const Record& r : records) {
+            out += r.info1 + "\t" + r.filter + "\t" + r.info2 + "\n";
+        }
     }
     return out;
 }

@@ -254,11 +254,13 @@ std::int64_t d2l_cast(double d) {
     return static_cast<std::int64_t>(d);
 }
 
-std::int32_t ParsedNumber::int_value() const {
-    if (const auto* l = std::get_if<std::int64_t>(&v_)) {
-        return static_cast<std::int32_t>(static_cast<std::uint32_t>(static_cast<std::uint64_t>(*l)));
+std::expected<std::int32_t, std::string> ParsedNumber::int_value() const {
+    // Every int is exact as a double, and a long that rounds to a double in range is in range itself.
+    const double d = std::trunc(double_value());
+    if (!(d >= std::numeric_limits<std::int32_t>::min() && d <= std::numeric_limits<std::int32_t>::max())) {
+        return std::unexpected(std::string("out of range for an integer"));
     }
-    return d2i_cast(std::get<double>(v_));
+    return static_cast<std::int32_t>(d);
 }
 
 double ParsedNumber::double_value() const {

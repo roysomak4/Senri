@@ -31,8 +31,8 @@ public:
     explicit ParsedNumber(std::int64_t v) : v_(v) {}
     explicit ParsedNumber(double v) : v_(v) {}
 
-    // Number.intValue(): Long narrows by truncating to 32 bits; Double casts as an (int) cast does.
-    [[nodiscard]] std::int32_t int_value() const;
+    // As int: the fraction is dropped. Fails if the number does not fit.
+    [[nodiscard]] std::expected<std::int32_t, std::string> int_value() const;
     // Number.doubleValue().
     [[nodiscard]] double double_value() const;
     [[nodiscard]] bool is_long() const { return std::holds_alternative<std::int64_t>(v_); }

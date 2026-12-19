@@ -1,8 +1,26 @@
 #include "io/record_preprocessor.hpp"
 
-#include <chrono>
+#include <string_view>
 
 namespace senri::io {
+
+namespace {
+
+// A number in [0, 1) that depends only on the read name and the seed (FNV-1a, then the splitmix64 finalizer).
+// So both mates of a pair, and a read seen again in another region or thread, get the same decision.
+double downsample_draw(std::string_view read_name, std::uint64_t seed) {
+    std::uint64_t h = 0xcbf29ce484222325U;
+    for (const char c : read_name) {
+        h = (h ^ static_cast<unsigned char>(c)) * 0x100000001b3U;
+    }
+    h += (seed + 1) * 0x9e3779b97f4a7c15U;
+    h = (h ^ (h >> 30U)) * 0xbf58476d1ce4e5b9U;
+    h = (h ^ (h >> 27U)) * 0x94d049bb133111ebU;
+    h ^= h >> 31U;
+    return static_cast<double>(h >> 11U) * 0x1.0p-53;
+}
+
+}  // namespace
 
 std::expected<const BamFile*, BamError> BamCache::get(const std::string& path) {
     auto it = files_.find(path);
@@ -20,7 +38,6 @@ std::expected<RecordPreprocessor, BamError> RecordPreprocessor::create(const std
                                                                        const Region& region, const Config& config,
                                                                        BamCache& cache) {
     RecordPreprocessor p(region, config, cache);
-    p.rnd_.seed(static_cast<std::uint64_t>(std::chrono::system_clock::now().time_since_epoch().count()));
     // ArrayDeque.push (addFirst) of each BAM, then pollLast: BAMs are read in the given order.
     for (const auto& b : bams) {
         p.bams_.push_front(b);
@@ -79,12 +96,8 @@ std::expected<bool, BamError> RecordPreprocessor::next_on_current_reader(BamReco
 
 bool RecordPreprocessor::preprocess_record(const BamRecord& record) {
     const Config& conf = *config_;
-    if (conf.is_downsampling()) {
-        // Random.nextDouble() <= downsampling
-        const double r = std::uniform_real_distribution<double>(0.0, 1.0)(rnd_);
-        if (r <= *conf.downsampling) {
-            return false;
-        }
+    if (conf.is_downsampling() && downsample_draw(record.read_name(), conf.seed) < *conf.downsampling) {
+        return false;
     }
     // Ignore low mapping quality reads
     if (conf.has_mapping_quality() && record.mapping_quality() < *conf.mapping_quality) {
